@@ -62,17 +62,17 @@ const SHEReportAlerts = (() => {
     catch(error) { if(button&&before){button.textContent=before;SHEUI.tick(button);} throw error; }
     notify('Notifications marked as read.'); await poll();
   }
-  async function enable() {
+  async function subscribeDevice(scope, getConfig) {
     if(!window.isSecureContext || !('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) throw new Error('Phone notifications need HTTPS and a browser that supports Web Push. On iPhone, install SHE Digital on the Home Screen first.');
-    if(!config?.enabled) throw new Error(config?.reason || 'Notification settings are loading. Please try again.');
     if(/iPad|iPhone|iPod/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone) throw new Error('Add SHE Digital to the Home Screen, open it there, and enable notifications.');
-    const account=currentUser.id;
     const permission=await Notification.requestPermission();
     if(permission!=='granted')throw new Error('Allow notifications in your browser settings to receive phone alerts.');
-    const key=config.publicKey;
+    const settings=await getConfig();
+    if(!settings?.enabled) throw new Error(settings?.reason || 'Notification settings are unavailable.');
+    const key=settings.publicKey;
     const raw=atob((key+'='.repeat((4-key.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));
     const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
-    const registration=await navigator.serviceWorker.register('/reporting-push/sw.js',{scope:'/reporting-push/'});
+    const registration=await navigator.serviceWorker.register(scope+'sw.js',{scope});
     if(!registration.active)await new Promise((resolve,reject)=>{
       const worker=registration.installing || registration.waiting;
       if(!worker)return reject(new Error('Notifications are preparing. Please try again.'));
@@ -86,6 +86,12 @@ const SHEReportAlerts = (() => {
       if(old.length!==bytes.length || old.some((v,i)=>v!==bytes[i])) {await subscription.unsubscribe();subscription=null;}
     }
     subscription ||= await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+    return subscription;
+  }
+  async function enable() {
+    if(!config?.enabled) throw new Error(config?.reason || 'Notification settings are loading. Please try again.');
+    const account=currentUser.id;
+    const subscription=await subscribeDevice('/reporting-push/',()=>config);
     if(currentUser?.id!==account)throw new Error('Your account changed. Enable notifications again.');
     await api('/api/reporting/notifications/subscribe','POST',{subscription:subscription.toJSON()});
     status('Phone notifications enabled on this device for new SHE reports.');
@@ -109,5 +115,5 @@ const SHEReportAlerts = (() => {
     if(config && !config.enabled) root.querySelectorAll('[data-report-alert-status]').forEach(el=>el.textContent=config.reason);
   }
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')poll();});
-  return {start,stop,poll,controls,bind};
+  return {start,stop,poll,controls,bind,subscribeDevice};
 })();

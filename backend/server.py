@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.cookies import SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, quote, urlsplit
@@ -33,6 +33,8 @@ import access
 import she_statistics
 import she_monitoring
 import redtag
+import flood_alerts
+import flood_weather
 
 
 BACKEND = Path(__file__).resolve().parent
@@ -100,6 +102,21 @@ def database():
         raise
     finally:
         connection.close()
+
+
+class ThreadingHTTPServer(BaseThreadingHTTPServer):
+    """Include flood health checks in both laptop preview and deployed startup."""
+
+    def serve_forever(self, poll_interval=0.5):
+        stop = Event()
+        health = Thread(target=flood_alerts.run_health_checks, args=(database, stop),
+                        name="flood-device-health", daemon=True)
+        health.start()
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            stop.set()
+            health.join(timeout=1)
 
 
 def init_db() -> None:
@@ -213,6 +230,7 @@ def init_db() -> None:
                 db.execute("PRAGMA foreign_keys=ON")
         if "feature_access" not in {r["name"] for r in db.execute("PRAGMA table_info(users)")}:
             db.execute("ALTER TABLE users ADD COLUMN feature_access TEXT")
+        flood_alerts.init_db(db)
 
 
 def hash_password(password: str) -> str:
@@ -383,6 +401,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == flood_alerts.ALERTS_PATH:
+            with database() as db:
+                if self.authorize(db):
+                    flood_alerts.list_alerts(self, db)
+            return
+        if path == flood_alerts.NOTIFICATIONS_PATH:
+            with database() as db:
+                if self.authorize(db):
+                    flood_alerts.list_notifications(self, db)
+            return
+        if path == flood_alerts.PUSH_PATH:
+            with database() as db:
+                if self.authorize(db):
+                    self.send_json(200, reporting.reporting_alerts.push_config(db))
+            return
+        if path == flood_weather.PATH:
+            with database() as db:
+                if not self.authorize(db):
+                    return
+            self.send_json(200, {"forecast": flood_weather.cache.get()})
+            return
         module_match = re.fullmatch(r'/api/workspace/modules/(red-tag|hiyari-hatto|air-leak)', path)
         if module_match:
             with database() as db:
@@ -480,6 +519,7 @@ class Handler(BaseHTTPRequestHandler):
         assets['/module-home-ui.js'] = WEB / 'module-home-ui.js'
         assets['/reporting-alerts.js'] = WEB / 'reporting-alerts.js'
         assets['/reporting-push/sw.js'] = WEB / 'reporting-push-sw.js'
+        assets['/flood-push/sw.js'] = WEB / 'reporting-push-sw.js'
         assets["/redtag-print.js"] = WEB / "redtag-print.js"
         assets.update({'/monitoring-ui.js': WEB / 'monitoring-ui.js', '/monitoring.css': WEB / 'monitoring.css',
                        '/templates/hiyari-hatto.pdf': WEB / 'public' / 'templates' / 'hiyari-hatto.pdf'})
@@ -558,6 +598,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path in (flood_alerts.ALERTS_PATH, flood_alerts.STATUS_PATH):
+            if self.authorize_flood_device():
+                data = self.read_json()
+                if data is not None:
+                    with database() as db:
+                        if path == flood_alerts.STATUS_PATH:
+                            flood_alerts.report_status(self, db, data)
+                        else:
+                            flood_alerts.receive(self, db, data)
+            return
         if re.fullmatch(r"/api/patrols/\d+/attachments", path):
             if not self.same_origin():
                 self.error_json(403, "Origin verification failed.")
@@ -568,6 +618,12 @@ class Handler(BaseHTTPRequestHandler):
                     self.patrol_upload(db, path, session[0])
             return
         self.change_request("POST")
+
+    def authorize_flood_device(self) -> bool:
+        if not self.same_origin():
+            self.error_json(403, "Origin verification failed.")
+            return False
+        return flood_alerts.authorize_device(self)
 
     def do_PATCH(self) -> None:
         self.change_request("PATCH")
@@ -600,6 +656,13 @@ class Handler(BaseHTTPRequestHandler):
             if not session:
                 return
             user, details = session
+            if method == 'POST' and path in (f'{flood_alerts.PUSH_PATH}/subscribe', f'{flood_alerts.PUSH_PATH}/unsubscribe'):
+                flood_alerts.change_subscription(self, db, path, data, user)
+                return
+            flood_ack = flood_alerts.ACK_PATH.fullmatch(path)
+            if method == 'POST' and flood_ack:
+                flood_alerts.acknowledge(self, db, flood_ack[1], user)
+                return
             if path.startswith('/api/finding-orders/'):
                 finding_orders.handle(self, db, path, method, data, user, patrol_files())
                 return

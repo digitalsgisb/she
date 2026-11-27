@@ -110,7 +110,7 @@ class AccountFlowTests(unittest.TestCase):
                     raise
                 time.sleep(0.1)
 
-    def request(self, path, method="GET", body=None, cookie=None, csrf=None, origin=None):
+    def request(self, path, method="GET", body=None, cookie=None, csrf=None, origin=None, bearer=None):
         headers = {}
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -120,6 +120,8 @@ class AccountFlowTests(unittest.TestCase):
             headers["X-CSRF-Token"] = csrf
         if origin:
             headers["Origin"] = origin
+        if bearer:
+            headers["Authorization"] = f"Bearer {bearer}"
         req = Request(self.base + path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
         try:
             response = urlopen(req)
@@ -136,6 +138,186 @@ class AccountFlowTests(unittest.TestCase):
         status, data, headers = self.request("/api/login", "POST", {"username": username, "password": password})
         self.assertEqual(status, 200)
         return headers["Set-Cookie"].split(";", 1)[0], data["csrf_token"]
+
+    def test_flood_alert_intake_and_acknowledgement(self):
+        path = "/api/flood-alerts"
+        event_id = "88b678a6-a113-4d4e-bcdd-dd29abfba6ea"
+        event = {
+            "event_id": event_id,
+            "event_type": "flood_detected",
+            "device_id": "flood-pi-01",
+            "location": "Loading Bay",
+            "detected_at": "2026-11-24T14:42:00+08:00",
+        }
+        with patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": ""}):
+            self.assertEqual(self.request(path, "POST", event)[0], 503)
+        with patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": "test-device-token"}):
+            self.assertEqual(self.request(path, "POST", event, bearer="wrong")[0], 401)
+            self.assertEqual(self.request(path, "POST", {**event, "event_id": ""},
+                                          bearer="test-device-token")[0], 400)
+            self.assertEqual(self.request(path, "POST", event, bearer="test-device-token")[0], 201)
+            self.assertEqual(self.request(path, "POST", event, bearer="test-device-token")[0], 200)
+            self.assertEqual(self.request(path, "POST", {**event, "location": "Pump Room"},
+                                          bearer="test-device-token")[0], 409)
+
+        self.assertEqual(self.request(path, bearer="test-device-token")[0], 401)
+        self.assertEqual(self.request(f"{path}/notifications")[0], 401)
+        self.first_admin()
+        cookie, csrf = self.login("admin", "AdminPassword123!")
+        alerts = self.request(path, cookie=cookie)[1]["alerts"]
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["detected_at"], "2026-11-24T06:42:00.000000+00:00")
+        self.assertIsNone(alerts[0]["acknowledged_at"])
+        notifications = self.request(f"{path}/notifications", cookie=cookie)[1]["alerts"]
+        self.assertEqual([alert["event_id"] for alert in notifications], [event_id])
+
+        ack_path = f"{path}/{event_id}/acknowledge"
+        self.assertEqual(self.request(ack_path, "POST", {}, cookie=cookie)[0], 403)
+        status, first, _ = self.request(ack_path, "POST", {}, cookie=cookie, csrf=csrf)
+        self.assertEqual(status, 200)
+        self.assertEqual(first["alert"]["acknowledged_by"], "Admin User")
+        self.assertTrue(first["alert"]["acknowledged_at"])
+        self.assertEqual(self.request(ack_path, "POST", {}, cookie=cookie, csrf=csrf)[1], first)
+        self.assertEqual(self.request(path, cookie=cookie)[1]["alerts"], [first["alert"]])
+        self.assertEqual(self.request(f"{path}/notifications", cookie=cookie)[1]["alerts"], [])
+
+    def test_flood_sensor_status_tracks_dry_flood_and_timeout(self):
+        path = "/api/flood-alerts"
+        status_path = f"{path}/status"
+        report = {
+            "device_id": "flood-pi-01",
+            "location": "Loading Bay",
+            "status": "normal",
+            "status_since": "2026-11-24T14:42:00+08:00",
+        }
+        self.first_admin()
+        cookie, _ = self.login("admin", "AdminPassword123!")
+        self.assertEqual(self.request(path, cookie=cookie)[1]["devices"], [])
+        with patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": "test-device-token"}):
+            self.assertEqual(self.request(status_path, "POST", report)[0], 401)
+            token = "test-device-token"
+            self.assertEqual(self.request(status_path, "POST", report, bearer=token)[0], 200)
+            device = self.request(path, cookie=cookie)[1]["devices"][0]
+            self.assertEqual(device["status"], "normal")
+            self.assertTrue(device["online"])
+            self.assertIsNone(device["relay_on"])
+
+            flooded = {**report, "status": "flooded", "relay_on": True}
+            self.assertEqual(self.request(status_path, "POST", flooded, bearer=token)[0], 400)
+            flooded["event_id"] = "88b678a6-a113-4d4e-bcdd-dd29abfba6ea"
+            self.assertEqual(self.request(status_path, "POST", flooded, bearer=token)[0], 200)
+            device = self.request(path, cookie=cookie)[1]["devices"][0]
+            self.assertEqual(device["status"], "flooded")
+            self.assertEqual(device["event_id"], flooded["event_id"])
+            self.assertEqual(device["relay_on"], 1)
+            self.assertEqual(self.request(status_path, "POST", {**flooded, "relay_on": "false"},
+                                          bearer=token)[0], 400)
+
+            with server.database() as db:
+                db.execute("UPDATE flood_sensor_status SET last_seen='2000-01-01T00:00:00+00:00'")
+            device = self.request(path, cookie=cookie)[1]["devices"][0]
+            self.assertFalse(device["online"])
+            self.assertEqual(device["status"], "flooded")
+
+            self.assertEqual(self.request(status_path, "POST", {**report, "relay_on": False},
+                                          bearer=token)[0], 200)
+            device = self.request(path, cookie=cookie)[1]["devices"][0]
+            self.assertTrue(device["online"])
+            self.assertEqual(device["status"], "normal")
+            self.assertIsNone(device["event_id"])
+            self.assertEqual(device["relay_on"], 0)
+
+    def test_flood_weather_is_authenticated_and_separate_from_sensor_status(self):
+        path = "/api/flood-alerts/weather"
+        self.assertEqual(self.request(path)[0], 401)
+        self.first_admin()
+        cookie, _ = self.login("admin", "AdminPassword123!")
+        sample = {"condition": "storm", "label": "Thunderstorms", "period": "afternoon"}
+        with patch.object(server.flood_weather.cache, "get", return_value=sample):
+            self.assertEqual(self.request(path, cookie=cookie)[1], {"forecast": sample})
+        with patch.object(server.flood_weather.cache, "get", return_value=None):
+            self.assertEqual(self.request(path, cookie=cookie)[1], {"forecast": None})
+        with patch.object(server.flood_weather.cache, "get", side_effect=AssertionError):
+            self.assertEqual(self.request("/api/flood-alerts", cookie=cookie)[1]["devices"], [])
+
+    def test_pi_health_emits_one_loss_notice_and_one_recovery(self):
+        base = datetime(2026, 11, 24, 6, 42, tzinfo=timezone.utc)
+
+        def check(seconds):
+            with server.database() as db:
+                return server.flood_alerts.check_device_health(db, base + timedelta(seconds=seconds))
+
+        self.assertEqual(check(60), [])
+        with server.database() as db:
+            db.execute("""INSERT INTO flood_sensor_status
+                          (device_id, location, status, status_since, last_seen)
+                          VALUES ('pi-wet', '', 'flooded', ?, ?), ('pi-dry', '', 'normal', ?, ?)""",
+                       (base.isoformat(),) * 4)
+
+        self.assertEqual(check(44), [])
+        self.assertEqual(check(60), [])
+        self.assertEqual(check(60), [])
+        notices = check(90)
+        self.assertEqual({(row["device_id"], row["status"], online) for row, online in notices},
+                         {("pi-wet", "flooded", False), ("pi-dry", "normal", False)})
+        self.assertEqual(check(120), [])
+
+        restored_at = (base + timedelta(seconds=125)).isoformat()
+        with server.database() as db:
+            db.execute("UPDATE flood_sensor_status SET last_seen=?, status='normal' WHERE device_id='pi-wet'",
+                       (restored_at,))
+        notices = check(150)
+        self.assertEqual([(row["device_id"], row["status"], online) for row, online in notices],
+                         [("pi-wet", "normal", True)])
+        self.assertEqual(check(160), [])
+
+    def test_pi_health_heartbeat_between_misses_resets_the_check(self):
+        base = datetime(2026, 11, 24, 6, 42, tzinfo=timezone.utc)
+
+        def report(seconds):
+            timestamp = (base + timedelta(seconds=seconds)).isoformat()
+            with server.database() as db:
+                db.execute("""INSERT INTO flood_sensor_status (device_id, location, status, status_since, last_seen)
+                              VALUES ('pi', '', 'normal', ?, ?)
+                              ON CONFLICT(device_id) DO UPDATE SET last_seen=excluded.last_seen""",
+                           (timestamp, timestamp))
+
+        def check(seconds):
+            with server.database() as db:
+                return server.flood_alerts.check_device_health(db, base + timedelta(seconds=seconds))
+
+        report(0)
+        self.assertEqual(check(60), [])
+        report(70)
+        self.assertEqual(check(90), [])
+        self.assertEqual(check(120), [])
+        self.assertEqual(len(check(150)), 1)
+
+    def test_software_flood_alert_is_labeled_and_does_not_send_phone_push(self):
+        path = "/api/flood-alerts"
+        event = {"event_id": "88b678a6-a113-4d4e-bcdd-dd29abfba6ea", "event_type": "flood_detected",
+                 "device_id": "test-pi", "detected_at": "2026-11-24T14:42:00+08:00", "simulated": True}
+        with patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": "test-token"}):
+            with (
+                patch.object(server.flood_alerts.reporting_alerts, "webpush"),
+                patch.object(server.flood_alerts.reporting_alerts.WORKERS, "submit") as submit,
+                patch.object(server.flood_alerts.flood_telegram, "queue_alert") as telegram,
+            ):
+                self.assertEqual(self.request(path, "POST", event, bearer="test-token")[0], 201)
+                self.assertEqual(self.request(path, "POST", event, bearer="test-token")[0], 200)
+                submit.assert_not_called()
+                telegram.assert_called_once_with(event["event_id"], "2026-11-24T06:42:00.000000+00:00", True)
+        self.first_admin()
+        cookie, _ = self.login("admin", "AdminPassword123!")
+        history = self.request(path, cookie=cookie)[1]
+        self.assertEqual(history["devices"], [])
+        self.assertEqual(history["alerts"][0]["simulated"], 1)
+        self.assertEqual(self.request(f"{path}/notifications", cookie=cookie)[1]["alerts"][0]["simulated"], 1)
+        with patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": "test-token"}):
+            reading = {"device_id": "test-pi-simulation", "status": "flooded",
+                       "status_since": event["detected_at"], "event_id": event["event_id"], "simulated": True}
+            self.assertEqual(self.request(f"{path}/status", "POST", reading, bearer="test-token")[0], 200)
+        self.assertEqual(self.request(path, cookie=cookie)[1]["devices"][0]["simulated"], 1)
 
     def test_login_user_management_and_access_revocation(self):
         self.assertEqual(self.request("/api/setup-status")[1], {"needs_admin": True})
@@ -177,10 +359,10 @@ class AccountFlowTests(unittest.TestCase):
         self.assertIn('id="appShell" hidden', html)
         self.assertRegex(html, r'/styles\.css\?v=[\w-]+')
         self.assertRegex(html, r'/script\.js\?v=[\w-]+')
-        self.assertIn('/statistics-ui.js?v=20261110-committee1', html)
-        self.assertIn('/statistics.css?v=20261013-area-cards1', html)
+        self.assertRegex(html, r'/statistics-ui\.js\?v=[\w-]+')
+        self.assertRegex(html, r'/statistics\.css\?v=[\w-]+')
         self.assertRegex(html, r'/patrol\.js\?v=[\w-]+')
-        self.assertIn('/monitoring-ui.js?v=20261110-ux-fixes1', html)
+        self.assertRegex(html, r'/monitoring-ui\.js\?v=[\w-]+')
         self.assertRegex(html, r'/cmms-ui\.js\?v=[\w-]+')
         self.assertIn('id="mobileTabbar"', html)
         self.assertEqual(headers["Cache-Control"], "no-store")

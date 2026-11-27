@@ -28,6 +28,9 @@ def init(db):
         CREATE TABLE IF NOT EXISTS reporting_push_subscriptions (
             endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             subscription_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS flood_push_subscriptions (
+            endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            subscription_json TEXT NOT NULL);
     ''')
 
 
@@ -105,13 +108,19 @@ def change(h, db, path, data, user):
         db.execute('DELETE FROM reporting_push_subscriptions WHERE user_id=? AND endpoint=?', (user['id'], endpoint))
         h.send_json(200, dict(ok=True))
     else:
-        if not push_config(db)['enabled']:
-            h.error_json(503, 'Phone alerts are not configured on the server yet.')
-            return
-        subscription = valid_subscription(data.get('subscription'))
-        db.execute('INSERT INTO reporting_push_subscriptions VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,subscription_json=excluded.subscription_json',
-                   (subscription['endpoint'], user['id'], json.dumps(subscription)))
-        h.send_json(201, dict(ok=True))
+        save_subscription(h, db, data, user)
+
+
+def save_subscription(h, db, data, user, *, flood=False):
+    if not push_config(db)['enabled']:
+        h.error_json(503, 'Phone alerts are not configured on the server yet.')
+        return
+    table = 'flood_push_subscriptions' if flood else 'reporting_push_subscriptions'
+    subscription = valid_subscription(data.get('subscription'))
+    db.execute(f'INSERT INTO {table} VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,subscription_json=excluded.subscription_json',
+               (subscription['endpoint'], user['id'], json.dumps(subscription)))
+    db.commit()
+    h.send_json(201, dict(ok=True))
 
 
 def queue_report(db, report_id):
@@ -126,28 +135,41 @@ def send_report(db_path, report_id):
     try:
         with closing(sqlite3.connect(db_path, timeout=15)) as db:
             db.row_factory = sqlite3.Row
-            row = db.execute('SELECT private_key FROM reporting_push_keys WHERE id=1').fetchone()
-            if not row or not db.execute('SELECT 1 FROM finding_reports WHERE id=?', (report_id,)).fetchone():
+            if not db.execute('SELECT 1 FROM finding_reports WHERE id=?', (report_id,)).fetchone():
                 return
-            from py_vapid import Vapid
-            private = Vapid.from_pem(row['private_key'].encode())
-            subscriptions = db.execute("SELECT s.* FROM reporting_push_subscriptions s JOIN users u ON u.id=s.user_id WHERE u.active=1 AND u.role IN ('admin','executive')").fetchall()
-            payload = json.dumps(dict(title='New Report to SHE', body=f'SHE-{report_id:06d} received. Open the SHE inbox to review.',
-                                      tag=f'she-report-{report_id}', report_id=report_id))
-            for item in subscriptions:
-                try:
-                    # Re-check the recipient immediately before delivering.
-                    if not db.execute("SELECT 1 FROM users WHERE id=? AND active=1 AND role IN ('admin','executive')", (item['user_id'],)).fetchone():
-                        continue
-                    webpush(subscription_info=json.loads(item['subscription_json']), data=payload,
-                            vapid_private_key=private, vapid_claims={'sub': os.environ.get('SHE_PUSH_SUBJECT') or os.environ.get('SHE_PUBLIC_URL', 'https://she.sugidigital.org')},
-                            ttl=86400, timeout=10)
-                except Exception as error:
-                    response = getattr(error, 'response', None)
-                    if response is not None and response.status_code in (404, 410):
-                        db.execute('DELETE FROM reporting_push_subscriptions WHERE endpoint=? AND subscription_json=?', (item['endpoint'], item['subscription_json']))
-                        db.commit()
-                    else:
-                        LOG.warning('SHE phone alert delivery failed for report %s; the report remains in the inbox.', report_id)
+            send_push(db, dict(title='New Report to SHE', body=f'SHE-{report_id:06d} received. Open the SHE inbox to review.',
+                               tag=f'she-report-{report_id}', report_id=report_id))
     except Exception:
         LOG.exception('SHE phone alert dispatch failed for report %s.', report_id)
+
+
+def send_push(db, message, *, flood=False):
+    row = db.execute('SELECT private_key FROM reporting_push_keys WHERE id=1').fetchone()
+    if not row or webpush is None:
+        return
+    table = 'flood_push_subscriptions' if flood else 'reporting_push_subscriptions'
+    allowed = 'u.active=1' if flood else "u.active=1 AND u.role IN ('admin','executive')"
+    subscriptions = db.execute(
+        f'SELECT s.endpoint FROM {table} s JOIN users u ON u.id=s.user_id WHERE {allowed}'
+    ).fetchall()
+    if not subscriptions:
+        return
+    from py_vapid import Vapid
+    private = Vapid.from_pem(row['private_key'].encode())
+    payload = json.dumps(message)
+    for subscription in subscriptions:
+        item = db.execute(f'SELECT s.* FROM {table} s JOIN users u ON u.id=s.user_id '
+                          f'WHERE s.endpoint=? AND {allowed}', (subscription['endpoint'],)).fetchone()
+        if not item:
+            continue
+        try:
+            webpush(subscription_info=json.loads(item['subscription_json']), data=payload,
+                    vapid_private_key=private, vapid_claims={'sub': os.environ.get('SHE_PUSH_SUBJECT') or os.environ.get('SHE_PUBLIC_URL', 'https://she.sugidigital.org')},
+                    ttl=300 if flood else 86400, timeout=10)
+        except Exception as error:
+            response = getattr(error, 'response', None)
+            if response is not None and response.status_code in (404, 410):
+                db.execute(f'DELETE FROM {table} WHERE endpoint=? AND subscription_json=?', (item['endpoint'], item['subscription_json']))
+                db.commit()
+            else:
+                LOG.warning('SHE phone alert delivery failed for %s.', message['tag'])

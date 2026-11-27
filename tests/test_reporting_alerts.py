@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import reporting_alerts as alerts
+import flood_alerts
 import server
 from test_server import AccountFlowTests
 from test_reporting import ReportingTests
@@ -137,6 +138,42 @@ class ReportAlertTests(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
         self.assertEqual(request.call_args.kwargs['headers']['content-encoding'], 'aes128gcm')
         self.assertIn('vapid', request.call_args.kwargs['headers']['authorization'].lower())
+
+    @unittest.skipIf(alerts.webpush is None, 'Install requirements.txt to test Web Push')
+    def test_flood_uses_an_independent_phone_subscription_and_pushes_once(self):
+        cookie, csrf = self.account()
+        push_path = '/api/flood-alerts/push'
+        flood_device = self.subscription('flood')
+        report_device = self.subscription('reports')
+        self.assertEqual(self.request(push_path)[0], 401)
+        self.assertTrue(self.request(push_path, cookie=cookie)[1]['enabled'])
+        self.assertEqual(self.request('/flood-push/sw.js')[0], 200)
+        self.assertEqual(self.request(f'{push_path}/subscribe', 'POST',
+                                      {'subscription': flood_device}, cookie)[0], 403)
+        self.assertEqual(self.request(f'{push_path}/subscribe', 'POST',
+                                      {'subscription': flood_device}, cookie, csrf)[0], 201)
+        self.assertEqual(self.request('/api/reporting/notifications/subscribe', 'POST',
+                                      {'subscription': report_device}, cookie, csrf)[0], 201)
+
+        event = {'event_id': '88b678a6-a113-4d4e-bcdd-dd29abfba6ea',
+                 'event_type': 'flood_detected', 'device_id': 'test-pi',
+                 'location': 'Loading Bay', 'detected_at': '2026-11-24T14:42:00+08:00'}
+        with patch.dict(os.environ, {'SHE_FLOOD_ALERT_TOKEN': 'test-token'}):
+            with patch.object(alerts.WORKERS, 'submit') as submit:
+                self.assertEqual(self.request('/api/flood-alerts', 'POST', event, bearer='test-token')[0], 201)
+                self.assertEqual(self.request('/api/flood-alerts', 'POST', event, bearer='test-token')[0], 200)
+                submit.assert_called_once()
+        with patch.object(alerts, 'webpush') as send:
+            flood_alerts.send_phone_alert(str(server.DB_PATH), event['event_id'], event['location'])
+            send.assert_called_once()
+            self.assertEqual(send.call_args.kwargs['subscription_info'], flood_device)
+            payload = json.loads(send.call_args.kwargs['data'])
+            self.assertEqual(payload['tag'], 'she-flood-' + event['event_id'])
+        self.assertEqual(self.request(f'{push_path}/unsubscribe', 'POST',
+                                      {'endpoint': flood_device['endpoint']}, cookie, csrf)[0], 200)
+        with patch.object(alerts, 'webpush') as send:
+            flood_alerts.send_phone_alert(str(server.DB_PATH), event['event_id'], event['location'])
+            send.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -15,6 +15,14 @@ Then close any open SHE Digital tabs and reopen the site so the browser loads th
 
 If the build stops at `load metadata for docker.io/library/python` with a DNS timeout, the AI PC cannot reach Docker Hub. Check `nslookup auth.docker.io`, fix the DNS resolver, and run the same command again. If the base image is already cached (`docker image ls python:3.13-alpine`), `docker compose build --pull=false && docker compose up -d --force-recreate` avoids the download.
 
+### Configure Flood Alert
+
+Add `SHE_FLOOD_ALERT_TOKEN`, `SHE_TELEGRAM_BOT_TOKEN`, and `SHE_TELEGRAM_CHAT_ID` to the server's existing `.env` before recreating the container. Generate a unique flood token with `openssl rand -hex 32`. Keep the minus sign in a Telegram group chat ID. Telegram settings are optional for the dashboard. Keep the file private and use a deployed token distinct from any laptop preview token.
+
+On the Pi, use `flood_pi/flood_monitor.py` and set `SHE_FLOOD_ALERT_URL` to the deployed HTTPS URL ending in `/api/flood-alerts` and `SHE_FLOOD_ALERT_TOKEN` to the same flood token. Apply those environment settings to the Pi service that runs the script. GPIO17 and GPIO27 are active-low inputs with pull-ups for the sensor and siren relay feedback. Run only one monitor process on those pins.
+
+The Pi reports its status every 15 seconds. SHE Digital checks for overdue reports every 30 seconds and sends Telegram notices for sustained connection loss and recovery. The server must stay online and able to reach Telegram during a Pi outage.
+
 ## Deploy on the AI PC
 
 ### 1. Prerequisites

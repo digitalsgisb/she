@@ -10,6 +10,9 @@ services:
     environment:
       SHE_PUBLIC_URL: "${SHE_PUBLIC_URL:-https://she.sugidigital.org}"
       SHE_PUSH_SUBJECT: "${SHE_PUSH_SUBJECT:-}"
+      SHE_FLOOD_ALERT_TOKEN: "${SHE_FLOOD_ALERT_TOKEN:-}"
+      SHE_TELEGRAM_BOT_TOKEN: "${SHE_TELEGRAM_BOT_TOKEN:-}"
+      SHE_TELEGRAM_CHAT_ID: "${SHE_TELEGRAM_CHAT_ID:-}"
       CMMS_URL: "${CMMS_URL:-}"
       CMMS_USERNAME: "${CMMS_USERNAME:-}"
       CMMS_PASSWORD: "${CMMS_PASSWORD:-}"

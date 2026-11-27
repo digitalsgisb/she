@@ -54,6 +54,7 @@ const routes = {
   'environment-dashboard': { title: 'Environmental Dashboard', icon: 'leaf' },
   'environment-count-dashboard': { title: 'Number of Environment', icon: 'leaf' },
   environmental: { title: 'Environmental', icon: 'leaf' },
+  'flood-alert': { title: 'Flood Alert', icon: 'droplet' },
   'red-tag': { title: 'Red Tag', icon: 'tag' },
   'red-tag-pic': { title: 'Assigned to me', icon: 'tag' },
   'hiyari-hatto': { title: 'Hiyari Hatto', icon: 'alert' },
@@ -165,6 +166,7 @@ let currentUser = null;
 let csrfToken = '';
 let managedUsers = [];
 let envExpanded = false;
+let floodExpanded = false;
 let dashboardsExpanded = false;
 let safetyExpanded = false;
 let installPrompt = null;
@@ -248,6 +250,8 @@ function renderNav(active) {
     ${routeLink('health', `nav-link ${active === 'health' ? 'active' : ''}`)}
     <div class="nav-parent"><a class="nav-link ${active === 'environmental' || envItems.includes(active) ? 'active' : ''}" href="#/environmental"><span class="link-icon">${icon('leaf')}</span><span>Environmental</span></a><button class="nav-toggle ${envExpanded ? 'expanded' : ''}" id="envToggle" type="button" aria-label="${envExpanded ? 'Collapse' : 'Expand'} Environmental subsections" aria-expanded="${envExpanded}" aria-controls="environmentSubnav">${icon('chevron', 16)}</button></div>
     <div class="subnav ${envExpanded ? 'expanded' : ''}" id="environmentSubnav" ><div class="subnav-content">${envItems.filter(canAccessRoute).map(key => `<a class="subnav-link ${active === key ? 'active' : ''}" href="#/${key}"><span class="subnav-dot"></span>${routes[key].title}</a>`).join('')}</div></div>
+    <div class="nav-parent"><a class="nav-link ${active === 'flood-alert' ? 'active' : ''}" href="#/flood-alert"><span class="link-icon">${icon('droplet')}</span><span>Flood</span></a><button class="nav-toggle ${floodExpanded ? 'expanded' : ''}" id="floodToggle" type="button" aria-label="${floodExpanded ? 'Collapse' : 'Expand'} Flood workspace" aria-expanded="${floodExpanded}" aria-controls="floodSubnav">${icon('chevron', 16)}</button></div>
+    <div class="subnav ${floodExpanded ? 'expanded' : ''}" id="floodSubnav"><div class="subnav-content"><a class="subnav-link ${active === 'flood-alert' ? 'active' : ''}" href="#/flood-alert" ${active === 'flood-alert' ? 'aria-current="page"' : ''}><span class="subnav-dot"></span>Flood Alert</a></div></div>
     
     ${routeLink('work-orders', `nav-link ${active === 'work-orders' ? 'active' : ''}`)}
     ${['admin','executive'].includes(currentUser?.role) ? routeLink('users', `nav-link ${active === 'users' ? 'active' : ''}`) : ''}
@@ -258,7 +262,7 @@ function renderNav(active) {
     previous.innerHTML = replacement.innerHTML;
     replacement.replaceWith(previous);
   });
-  [['dashboardSubnav', dashboardsExpanded], ['safetySubnav', safetyExpanded], ['environmentSubnav', envExpanded]].forEach(([id, expanded]) => {
+  [['dashboardSubnav', dashboardsExpanded], ['safetySubnav', safetyExpanded], ['environmentSubnav', envExpanded], ['floodSubnav', floodExpanded]].forEach(([id, expanded]) => {
     const submenu = document.getElementById(id);
     if (!submenu) return;
     submenu.getBoundingClientRect();
@@ -271,6 +275,17 @@ function renderNav(active) {
   document.getElementById('envToggle').addEventListener('click', () => {
     envExpanded = !envExpanded;
     renderNav(currentRoute());
+  });
+  document.getElementById('floodToggle').addEventListener('click', () => {
+    floodExpanded = !floodExpanded;
+    renderNav(active);
+    document.getElementById('floodToggle').focus();
+  });
+  nav.querySelector('.nav-parent a[href="#/flood-alert"]').addEventListener('click', () => {
+    if (active === 'flood-alert' && !floodExpanded) {
+      floodExpanded = true;
+      renderNav(active);
+    }
   });
   document.getElementById('safetyToggle').addEventListener('click', () => {
     safetyExpanded = !safetyExpanded;
@@ -491,6 +506,9 @@ async function api(path, method = 'GET', body = null) {
 async function showLogin(message = '') {
   SHEReportAlerts.stop();
   cmmsStop();
+  clearTimeout(floodRefreshTimer);
+  clearTimeout(floodWeatherTimer);
+  stopFloodNotifications();
   closeMenu();
   currentUser = null;
   csrfToken = '';
@@ -522,6 +540,7 @@ function showApp(session) {
   loginScreen.hidden = true;
   appShell.classList.add('app-shell');
   appShell.hidden = false;
+  startFloodNotifications();
   loginForm.reset();
   headerUser.textContent = currentUser.display_name;
   document.getElementById('headerAvatar').textContent=currentUser.display_name.trim().charAt(0).toUpperCase();
@@ -644,6 +663,318 @@ function toggleMenu() {
 
 let dashboardTransition=null;
 let lastRenderedHash='';
+let floodRefreshTimer;
+let floodWeatherTimer;
+let stopFloodNotifications = () => {};
+
+const floodTime = new Intl.DateTimeFormat('en-SG', {
+  timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short'
+});
+
+function floodAlertTime(value) {
+  return floodTime.format(new Date(value));
+}
+
+function startFloodNotifications() {
+  stopFloodNotifications();
+  const popup = document.getElementById('floodPopup');
+  const label = popup.querySelector('[data-flood-popup-label]');
+  const detail = popup.querySelector('[data-flood-popup-detail]');
+  const detected = popup.querySelector('[data-flood-popup-time]');
+  const seen = new Set();
+  let timer;
+  let hideTimer;
+  let stopped = false;
+
+  const dismiss = () => {
+    clearTimeout(hideTimer);
+    if (popup.open) popup.close();
+  };
+  popup.oncancel = event => {
+    event.preventDefault();
+    dismiss();
+  };
+  popup.querySelector('button').onclick = dismiss;
+  popup.querySelector('a').onclick = dismiss;
+  stopFloodNotifications = () => {
+    stopped = true;
+    clearTimeout(timer);
+    dismiss();
+  };
+
+  async function check() {
+    try {
+      const { alerts } = await api('/api/flood-alerts/notifications');
+      if (stopped) return;
+      const incoming = alerts.filter(alert => !seen.has(alert.event_id));
+      if (incoming.length) {
+        incoming.forEach(alert => seen.add(alert.event_id));
+        const latest = incoming.find(alert => !alert.simulated) || incoming[0];
+        const count = incoming.length - 1;
+        const additional = count ? ` ${count} additional ${count === 1 ? 'alert' : 'alerts'} in Flood records.` : '';
+        label.textContent = latest.simulated ? 'Test · Emergency alert' : 'Emergency alert';
+        detail.textContent = latest.simulated
+          ? `Simulated event. No siren command was sent.${additional}`
+          : `A flood sensor reported water.${additional}`;
+        detected.textContent = floodAlertTime(latest.detected_at);
+        if (!popup.open) popup.showModal();
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(dismiss, 8000);
+      }
+    } catch {
+      // Poll again after a transient network or server failure.
+    } finally {
+      if (!stopped) timer = setTimeout(check, 5000);
+    }
+  }
+
+  check();
+}
+
+function floodResponse(alert) {
+  if (!alert.acknowledged_at) return 'Awaiting acknowledgement';
+  return `Acknowledged by ${escapeHtml(alert.acknowledged_by)} · ${floodAlertTime(alert.acknowledged_at)} MYT`;
+}
+
+function floodAcknowledgeButton(alert, className) {
+  if (alert.acknowledged_at) return '';
+  return `<button type="button" class="${className}" data-flood-ack="${escapeHtml(alert.event_id)}">Acknowledge alert</button>`;
+}
+
+function renderFloodForecast(forecast) {
+  const weather = forecast?.condition;
+  const iconClass = weather === 'dry' && forecast.period !== 'night' ? 'sun' : weather;
+  const rainLater = {afternoon: 'Rain expected this afternoon', night: 'Rain expected tonight'};
+  const weatherArt = forecast ? `
+    <svg class="flood-weather-art" data-weather="${escapeHtml(iconClass)}" viewBox="0 0 80 62" aria-hidden="true">
+      <g class="flood-weather-sun" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+        <circle cx="40" cy="25" r="11"/>
+        <path d="M40 7v4m0 28v4M58 25h-4M26 25h-4M53 12l-3 3M30 35l-3 3M27 12l3 3m20 20 3 3"/>
+      </g>
+      <path class="flood-weather-cloud" transform="translate(2.5)" fill="currentColor" d="M21 32a8 8 0 0 1 0-16 13 13 0 0 1 24-4 10 10 0 0 1 11 8 6 6 0 0 1 0 12Z"/>
+      <g class="flood-weather-drops" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <path d="m24 38-3 8"/><path d="m32 41-3 8"/><path d="m40 38-3 8"/>
+        <path d="m48 41-3 8"/><path d="m56 38-3 8"/>
+      </g>
+      <path class="flood-weather-bolt" fill="currentColor" d="m41 30-8 13h7l-2 11 9-15h-7l4-9z"/>
+    </svg>` : '';
+  return `<div class="flood-forecast">
+    <h3>Port Klang, Malaysia</h3>
+    ${weatherArt}
+    ${forecast
+      ? `<p><strong>${escapeHtml(forecast.label)}</strong></p>
+         <p class="flood-forecast-period">Today's ${escapeHtml(forecast.period)} forecast · MYT</p>
+         ${rainLater[forecast.rain_later] ? `<p>${rainLater[forecast.rain_later]}</p>` : ''}
+         ${forecast.stale ? '<p>Showing the last available forecast.</p>' : ''}`
+      : `<p>${forecast === undefined ? 'Loading weather forecast…' : 'Weather forecast unavailable.'}</p>`}
+    <a href="https://www.met.gov.my/en/forecast/weather/town/Tn066/" target="_blank" rel="noopener noreferrer">MET Malaysia</a>
+  </div>`;
+}
+
+function renderFloodStatus(panel, devices, connected, forecast) {
+  const active = devices.some(device => connected && device.online && device.status === 'flooded');
+  const uncertain = !devices.length || !connected || devices.some(device => !device.online);
+  const condition = active ? 'alert' : uncertain ? 'unknown' : 'normal';
+  const title = active ? 'Flood alert' : uncertain ? 'Sensor status unavailable' : 'Normal condition';
+  const description = connected === false
+    ? devices.length ? 'Connection to SHE Digital lost. Showing last known readings.' : 'Cannot reach SHE Digital.'
+    : devices.length ? '' : 'Waiting for the Raspberry Pi to report its first reading.';
+  panel.dataset.condition = condition;
+  panel.innerHTML = `
+    <h2>${title}</h2>
+    <div class="flood-condition-grid">
+    <svg class="flood-wave-logo" viewBox="0 0 120 86" fill="none" stroke="currentColor"
+      stroke-width="5" stroke-linecap="round" aria-hidden="true">
+      <g class="flood-wave-line"><path d="M10 24 Q22 24 35 14 Q60 35 85 14 Q98 24 110 24"/></g>
+      <g class="flood-wave-line"><path d="M10 47 Q22 47 35 37 Q60 58 85 37 Q98 47 110 47"/></g>
+      <g class="flood-wave-line"><path d="M10 70 Q22 70 35 60 Q60 81 85 60 Q98 70 110 70"/></g>
+    </svg>
+    ${renderFloodForecast(forecast)}
+    </div>
+    ${description ? `<p>${description}</p>` : ''}
+    ${devices.length ? `<ul class="flood-devices">${devices.map(device => {
+      const online = connected && device.online;
+      const flooded = device.status === 'flooded';
+      const status = flooded ? 'Flood detected' : 'Sensor dry';
+      return `<li>
+        ${devices.length > 1 ? `<strong>${escapeHtml(device.device_id)}</strong>` : ''}
+        ${device.simulated ? '<strong>Simulated sensor</strong>' : ''}
+        <span>${online ? status : `Offline · Last known: ${status}`}</span>
+        ${flooded ? `<span>Detected ${floodAlertTime(device.status_since)} MYT</span>` : ''}
+        ${online && device.simulated && flooded ? '<span>Test only · No siren command</span>' : ''}
+        ${online && !device.simulated ? `<span>Siren relay feedback: ${device.relay_on == null ? 'Unavailable' : device.relay_on ? 'ON' : 'OFF'}</span>` : ''}
+      </li>`;
+    }).join('')}</ul>` : ''}
+    <p class="flood-timestamp" data-flood-last-seen></p>`;
+}
+
+function renderFloodAlertResults(panel, alerts) {
+  if (!alerts.length) {
+    panel.innerHTML = '<section class="flood-panel"><h2>Flood records</h2><p>No flood alerts received yet.</p></section>';
+    return;
+  }
+  const rows = alerts.map(alert => `
+    <tr>
+      <td>${floodAlertTime(alert.detected_at)}${alert.simulated ? '<br><strong>Test alert</strong>' : ''}</td>
+      <td>${escapeHtml(alert.location || '—')}</td>
+      <td>${escapeHtml(alert.device_id)}</td>
+      <td>${floodResponse(alert)}
+        ${floodAcknowledgeButton(alert, 'secondary-button')}
+      </td>
+    </tr>`).join('');
+  panel.innerHTML = `
+    <section class="flood-panel">
+      <h2>Flood records</h2>
+      <div class="flood-table-wrap" tabindex="0" role="region" aria-label="Recent flood alerts">
+        <table><caption class="sr-only">Up to 100 recent flood alerts</caption>
+          <thead><tr><th scope="col">Detected (MYT)</th><th scope="col">Location</th><th scope="col">Device</th><th scope="col">Response</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </section>`;
+}
+
+function renderFloodAlerts() {
+  content.innerHTML = `<div class="page inner-page flood-page">
+    <header class="flood-hero"><span>Flood Alert</span><h1>Flood monitoring</h1></header>
+    <p class="form-error" data-flood-error role="status" hidden></p>
+    <section class="flood-panel flood-live" data-flood-live aria-live="polite"><p>Checking sensor status…</p></section>
+    <div data-flood-results></div>
+    <section class="flood-panel flood-phone-settings">
+      <h2>Phone alerts</h2>
+      <div class="flood-popup-actions">
+        <button class="secondary-button" type="button" data-flood-phone="enable">Enable phone alerts</button>
+        <button class="secondary-button" type="button" data-flood-phone="disable">Disable phone alerts</button>
+      </div>
+      <p data-flood-phone-status role="status"></p>
+    </section>
+  </div>`;
+  const panel = content.querySelector('[data-flood-results]');
+  const livePanel = content.querySelector('[data-flood-live]');
+  const error = content.querySelector('[data-flood-error]');
+  const phoneStatus = content.querySelector('[data-flood-phone-status]');
+  const phoneButtons = [...content.querySelectorAll('[data-flood-phone]')];
+  phoneButtons.forEach(button => button.addEventListener('click', async () => {
+    phoneButtons.forEach(item => { item.disabled = true; });
+    const account = currentUser.id;
+    try {
+      if (button.dataset.floodPhone === 'enable') {
+        const subscription = await SHEReportAlerts.subscribeDevice('/flood-push/', () => api('/api/flood-alerts/push'));
+        if (currentUser?.id !== account) throw new Error('Your account changed. Enable phone alerts again.');
+        await api('/api/flood-alerts/push/subscribe', 'POST', {subscription: subscription.toJSON()});
+        phoneStatus.textContent = 'Flood phone alerts enabled on this device.';
+      } else {
+        const registration = await navigator.serviceWorker?.getRegistration('/flood-push/');
+        const subscription = await registration?.pushManager.getSubscription();
+        if (currentUser?.id !== account) return;
+        if (subscription) {
+          await api('/api/flood-alerts/push/unsubscribe', 'POST', {endpoint: subscription.endpoint});
+          await subscription.unsubscribe();
+        }
+        phoneStatus.textContent = 'Flood phone alerts disabled on this device.';
+      }
+    } catch (failure) {
+      phoneStatus.textContent = failure.message;
+    } finally {
+      phoneButtons.forEach(item => { item.disabled = false; });
+    }
+  }));
+  const isActive = () => Boolean(currentUser && panel.isConnected && currentRoute() === 'flood-alert');
+  let alerts = null;
+  let devices = [];
+  let forecast;
+  let connected = null;
+  let statusSignature;
+  let acknowledging = false;
+  let revision = 0;
+
+  function showError(message) {
+    error.textContent = message;
+    error.hidden = !message;
+  }
+
+  function updateStatus() {
+    const displayedDevices = devices.some(device => !device.simulated)
+      ? devices.filter(device => !device.simulated) : devices;
+    const snapshot = displayedDevices.map(({device_id, location, status, status_since, online, simulated, relay_on}) => ({
+      device_id, location, status, status_since, online, simulated, relay_on
+    }));
+    const signature = JSON.stringify([connected, snapshot, forecast]);
+    if (signature !== statusSignature) {
+      statusSignature = signature;
+      renderFloodStatus(livePanel, snapshot, connected, forecast);
+    }
+    const lastSeen = displayedDevices.reduce((latest, device) => (
+      device.last_seen > latest ? device.last_seen : latest
+    ), '');
+    const text = lastSeen ? `Last sensor report · ${floodAlertTime(lastSeen)} MYT` : 'No sensor report yet';
+    const timestamp = livePanel.querySelector('[data-flood-last-seen]');
+    if (timestamp.textContent !== text) timestamp.textContent = text;
+  }
+
+  async function refreshForecast() {
+    try {
+      const result = await api('/api/flood-alerts/weather');
+      forecast = result.forecast;
+    } catch {
+      forecast = null;
+    }
+    if (!isActive()) return;
+    updateStatus();
+    floodWeatherTimer = setTimeout(refreshForecast, 60000);
+  }
+
+  async function refresh() {
+    if (!isActive() || acknowledging) return;
+    const requestRevision = revision;
+    try {
+      const result = await api('/api/flood-alerts');
+      if (!isActive() || requestRevision !== revision) return;
+      devices = result.devices;
+      connected = true;
+      updateStatus();
+      if (JSON.stringify(result.alerts) !== JSON.stringify(alerts)) {
+        alerts = result.alerts;
+        renderFloodAlertResults(panel, alerts);
+      }
+      showError('');
+    } catch {
+      if (!isActive() || requestRevision !== revision) return;
+      connected = false;
+      updateStatus();
+      if (!alerts) panel.textContent = '';
+      showError('Could not load flood alerts. Retrying automatically.');
+    }
+    floodRefreshTimer = setTimeout(refresh, 5000);
+  }
+
+  panel.addEventListener('click', async event => {
+    const button = event.target.closest('[data-flood-ack]');
+    if (!button || !isActive() || acknowledging) return;
+    clearTimeout(floodRefreshTimer);
+    acknowledging = true;
+    revision += 1;
+    const buttons = [...panel.querySelectorAll('[data-flood-ack]')];
+    buttons.forEach(item => { item.disabled = true; });
+    try {
+      const { alert } = await api(`/api/flood-alerts/${button.dataset.floodAck}/acknowledge`, 'POST', {});
+      if (!isActive()) return;
+      alerts = alerts.map(item => item.event_id === alert.event_id ? alert : item);
+      renderFloodAlertResults(panel, alerts);
+      showError('');
+    } catch (failure) {
+      if (isActive()) showError(failure.message);
+    } finally {
+      buttons.forEach(item => { item.disabled = false; });
+      acknowledging = false;
+      if (isActive()) refresh();
+    }
+  });
+
+  refresh();
+  refreshForecast();
+}
+
 function render() {
   if(!currentUser)return;
   if(!modalBackdrop.hidden)dismissModal();
@@ -661,16 +992,19 @@ function render() {
 
 function renderPage() {
   if (!currentUser) return;
+  clearTimeout(floodRefreshTimer);
+  clearTimeout(floodWeatherTimer);
   const key = currentRoute();
   document.getElementById('headerProfile').open=false;
   SHEStats.hideTooltip();
   dashboardsExpanded=key==='dashboard'||key.endsWith('-dashboard')||key==='dashboard-records'||key==='she-summary';
   safetyExpanded = (key==='safety'||safetyItems.includes(safetyModule(key)));
   envExpanded = key === 'environmental' || envItems.includes(key) || key.startsWith('reporting-');
+  floodExpanded = key === 'flood-alert';
   if (!canAccessRoute(key)) { location.hash = '#/home'; return; }
   renderNav(key);
   renderMobileNavigation(key);
-  breadcrumb.textContent = routes[key].title;
+  breadcrumb.textContent = key === 'flood-alert' ? 'Flood' : routes[key].title;
   document.title = `${routes[key].title} · SHE Digital`;
   if(isSafetyModuleRoute(key))syncModuleTabs();
   if (key === 'home') {content.innerHTML = renderHome();loadExecutiveOverview();}
@@ -685,6 +1019,7 @@ function renderPage() {
   else if(key==='dashboard'||key.endsWith('-dashboard'))renderStatsDashboard(key==='dashboard'?'safety-dashboard':key);
   else if (['red-tag','red-tag-pic'].includes(key)) renderGenba().then(()=>{const id=location.hash.split('/')[2];if(currentRoute()===key&&/^\d+$/.test(id||''))genbaDetail(id);else if(currentRoute()===key&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')genbaNew();});
   else if (key === 'work-orders') renderWorkOrders();
+  else if (key === 'flood-alert') renderFloodAlerts();
   else if (key === 'checklist-builder') renderChecklistBuilder();
   else if (key === 'patrol-overview') renderPatrolOverview();
   else if (key === 'daily-safety-patrol') {

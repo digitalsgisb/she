@@ -1,0 +1,105 @@
+<style>
+  #she-flood-preview{color-scheme:light dark;--page:light-dark(#f4f7f5,#15211d);--surface:light-dark(#fff,#1e2e28);--text:light-dark(#142720,#e8f1ec);--muted:light-dark(#536860,#aec2b8);--line:light-dark(#dce6e0,#3b4f46);--danger:light-dark(#a12723,#ffb4a9);--alert:light-dark(#fff3f0,#382522);display:grid;grid-template-columns:218px minmax(0,1fr);overflow:hidden;border-radius:12px;background:var(--page);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+  #she-flood-preview *{box-sizing:border-box}
+  #she-flood-preview aside{background:linear-gradient(150deg,#073727,#0d523d);color:#e8f5ee;padding:25px 15px;display:grid;align-content:start;gap:22px}
+  #she-flood-preview strong{font-weight:700}
+  #she-flood-preview .brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-size:18px}
+  #she-flood-preview .brand i{display:grid;place-items:center;width:34px;height:34px;border:1px solid #fff;border-radius:50%;background:#a1232a}
+  #she-flood-preview nav{display:grid;gap:4px}
+  #she-flood-preview .nav-item{display:flex;align-items:center;gap:9px;padding:10px 9px;color:#cfe2d9}
+  #she-flood-preview .nav-item[aria-current]{padding-left:6px;color:white;background:#285b48;border-left:3px solid #b8e887;border-radius:7px}
+  #she-flood-preview .workspace-label{color:white;font-weight:700}
+  #she-flood-preview .workspace-label span{margin-left:auto}
+  #she-flood-preview .workspace-pages{margin:0 0 6px 16px;border-left:1px solid #57836f;padding-left:9px}
+  #she-flood-preview .workspace-pages .nav-item{padding-top:6px;padding-bottom:6px}
+  #she-flood-preview main{display:grid;align-content:start;gap:22px;min-width:0;padding:28px}
+  #she-flood-preview .workspace-bar{margin:-28px -28px 0;padding:18px 24px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;flex-wrap:wrap;gap:10px;color:var(--muted)}
+  #she-flood-preview .workspace-bar strong{color:var(--text)}
+  #she-flood-preview .workspace-bar .account{margin-left:auto;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;width:34px;height:34px;color:var(--text);font-weight:700}
+  #she-flood-preview .page-heading{background:#073727;color:#f4fbf6;border-radius:16px;padding:20px 22px;display:grid;gap:8px}
+  #she-flood-preview .page-heading .current-page{justify-self:start;background:#f4fbf6;color:#073727;border-radius:7px;padding:5px 11px;font-weight:650}
+  #she-flood-preview .sidebar-footer{align-self:end;border-top:1px solid #57836f;padding:13px 8px 0;color:#bad5c8;font-size:11px;letter-spacing:.06em}
+  @media(min-width:621px){#she-flood-preview aside{grid-template-rows:auto auto 1fr}}
+  @media(max-width:620px){#she-flood-preview .sidebar-footer{display:none}}
+  #she-flood-preview p,#she-flood-preview h1,#she-flood-preview h2,#she-flood-preview dl,#she-flood-preview dd{margin:0}
+  #she-flood-preview h1{font-size:28px;line-height:1.2}
+  #she-flood-preview h2{font-size:16px}
+  #she-flood-preview .muted,#she-flood-preview dt{color:var(--muted);font-size:12px}
+  #she-flood-preview header p{margin-bottom:5px}
+  #she-flood-preview .alert,#she-flood-preview .history{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+  #she-flood-preview .alert{background:var(--alert);border-left:4px solid var(--danger);padding:18px;display:grid;gap:13px}
+  #she-flood-preview .alert-title{font-size:20px;color:var(--danger);display:flex;align-items:center;gap:8px}
+  #she-flood-preview dl{display:flex;flex-wrap:wrap;gap:10px 24px}
+  #she-flood-preview .response{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  #she-flood-preview button{font:inherit;font-weight:650;color:white;background:#12563e;border:0;border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer}
+  #she-flood-preview button:disabled{background:var(--line);color:var(--text);cursor:default}
+  #she-flood-preview .history h2{padding:15px 16px}
+  #she-flood-preview table{width:100%;border-collapse:collapse;text-align:left}
+  #she-flood-preview th,#she-flood-preview td{border-top:1px solid var(--line);padding:10px 12px;overflow-wrap:anywhere}
+  #she-flood-preview th{color:var(--muted);font-weight:600;font-size:12px}
+  @media(max-width:620px){#she-flood-preview{grid-template-columns:minmax(0,1fr)}#she-flood-preview aside{padding:12px;gap:8px}#she-flood-preview nav{display:flex;flex-wrap:wrap;align-items:center}#she-flood-preview .nav-item{padding:5px 8px}#she-flood-preview .nav-item:not(.workspace-label):not([aria-current]){display:none}#she-flood-preview .workspace-pages{margin:0}#she-flood-preview main{padding:14px;gap:14px}#she-flood-preview .workspace-bar{margin:-14px -14px 0;padding:10px 14px}#she-flood-preview th,#she-flood-preview td{padding:8px 5px;font-size:12px}}
+</style>
+<div id="she-flood-preview">
+  <aside>
+    <div class="brand"><i data-lucide="trees" aria-hidden="true"></i><strong>SHE Digital</strong></div>
+    <nav aria-label="Example navigation">
+      <span class="nav-item"><i data-lucide="house" aria-hidden="true"></i>Home</span>
+      <span class="nav-item"><i data-lucide="layout-grid" aria-hidden="true"></i>Dashboard</span>
+      <span class="nav-item"><i data-lucide="shield-check" aria-hidden="true"></i>Safety</span>
+      <span class="nav-item"><i data-lucide="heart-pulse" aria-hidden="true"></i>Health</span>
+      <span class="nav-item"><i data-lucide="leaf" aria-hidden="true"></i>Environmental</span>
+      <span class="nav-item workspace-label"><i data-lucide="waves" aria-hidden="true"></i>Flood <span aria-hidden="true">⌄</span></span>
+      <div class="workspace-pages" aria-label="Flood workspace pages">
+        <span class="nav-item" aria-current="page">Flood Alert</span>
+      </div>
+      <span class="nav-item"><i data-lucide="clipboard-list" aria-hidden="true"></i>SHE Work Orders</span>
+      <span class="nav-item"><i data-lucide="users" aria-hidden="true"></i>User Management</span>
+      <span class="nav-item"><i data-lucide="user-round" aria-hidden="true"></i>My Account</span>
+    </nav>
+    <div class="sidebar-footer">© DIGITAL TRANSFORMATION UNIT</div>
+  </aside>
+  <main>
+    <div class="workspace-bar"><i data-lucide="waves" aria-hidden="true"></i><span>SHE Workspace</span><span aria-hidden="true">›</span><strong>Flood</strong><span class="account" aria-label="Preview Admin">A</span></div>
+    <header class="page-heading"><span class="current-page">Flood Alert</span><h1>Flood monitoring</h1></header>
+    <section class="alert" aria-labelledby="she-flood-latest">
+      <h2 id="she-flood-latest">Latest alert</h2>
+      <p class="alert-title"><i data-lucide="triangle-alert" aria-hidden="true"></i><strong>Flood detected</strong></p>
+      <dl>
+        <div><dt>Location</dt><dd>Loading Bay</dd></div>
+        <div><dt>Device</dt><dd>flood-pi-01</dd></div>
+        <div><dt>Detected (SGT)</dt><dd>24 Nov 2026, 2:42 PM</dd></div>
+      </dl>
+      <div class="response"><span data-response aria-live="polite">Awaiting acknowledgement</span><button type="button">Acknowledge alert</button></div>
+    </section>
+    <section class="history" aria-labelledby="she-flood-history">
+      <h2 id="she-flood-history">Alert history</h2>
+      <table>
+        <thead><tr><th scope="col">Detected (SGT)</th><th scope="col">Location</th><th scope="col">Device</th><th scope="col">Response</th></tr></thead>
+        <tbody>
+          <tr><td>24 Nov, 2:42 PM</td><td>Loading Bay</td><td>flood-pi-01</td><td data-history-response>Awaiting acknowledgement</td></tr>
+          <tr><td>23 Nov, 9:15 AM</td><td>Pump Room</td><td>flood-pi-02</td><td>Acknowledged</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+<script>
+  (() => {
+    const root = document.getElementById("she-flood-preview");
+    const button = root.querySelector("button");
+    function showAcknowledged() {
+      root.querySelector("[data-response]").textContent = "Acknowledged by Preview Admin";
+      root.querySelector("[data-history-response]").textContent = "Acknowledged";
+      button.textContent = "Acknowledged";
+      button.disabled = true;
+    }
+    if (window.openai?.widgetState?.modelContent?.acknowledged) showAcknowledged();
+    window.addEventListener("openai:set_globals", (event) => {
+      if (event.detail?.globals?.widgetState?.modelContent?.acknowledged) showAcknowledged();
+    });
+    button.addEventListener("click", () => {
+      showAcknowledged();
+      window.openai?.setWidgetState?.({ modelContent: { acknowledged: true } })?.catch(() => {});
+    });
+  })();
+</script>

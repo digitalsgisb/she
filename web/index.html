@@ -14,7 +14,7 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="preload" as="image" href="/brand/1.png" />
     <link rel="preload" as="image" href="/icons/icon-192.png" />
-    <link rel="stylesheet" href="/styles.css?v=20261117-patrol3" />
+    <link rel="stylesheet" href="/styles.css?v=20261125-flood10" />
     <link rel="stylesheet" href="/reporting.css?v=20261112-ds15" />
     <link rel="stylesheet" href="/redtag.css?v=20261112-ds15" />
     <link rel="stylesheet" href="/statistics.css?v=20261117-month1" />
@@ -58,17 +58,41 @@
     <div class="mobile-backdrop" id="backdrop"></div>
     <div class="modal-backdrop" id="modalBackdrop" hidden><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-close" id="modalClose" type="button" aria-label="Close dialog">×</button><div id="modalBody"></div></div></div>
     <div class="toast" id="toast" role="status" hidden></div>
+    <dialog class="flood-popup" id="floodPopup" aria-labelledby="floodPopupTitle" aria-describedby="floodPopupDescription floodPopupAdvice">
+      <div class="flood-popup-warning">
+        <svg class="flood-popup-symbol" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M21 6a3.5 3.5 0 0 1 6 0l18 32a3.5 3.5 0 0 1-3 5H6a3.5 3.5 0 0 1-3-5Z" fill="currentColor"/>
+          <path d="M24 17v11" stroke="white" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="24" cy="35" r="2.5" fill="white"/>
+        </svg>
+        <div>
+          <p class="flood-popup-label" data-flood-popup-label>Emergency alert</p>
+          <h2 id="floodPopupTitle">Warning: Flood detected</h2>
+        </div>
+      </div>
+      <div class="flood-popup-body">
+        <p id="floodPopupDescription" data-flood-popup-detail></p>
+        <p id="floodPopupAdvice" class="flood-popup-advice"><strong>What to do</strong> Stay clear of floodwater. If water is rising nearby, move to higher ground using a safe route. Follow your site’s emergency instructions.</p>
+        <dl class="flood-popup-facts">
+          <div><dt>Detected (MYT)</dt><dd data-flood-popup-time></dd></div>
+        </dl>
+        <div class="flood-popup-actions">
+          <a class="primary-button" href="#/flood-alert" autofocus>View Flood Alert <span aria-hidden="true">→</span></a>
+          <button class="secondary-button" type="button">Dismiss</button>
+        </div>
+      </div>
+    </dialog>
     <script src="/design-system.js?v=20261112-ds15"></script>
     <script src="/cmms-ui.js?v=20261112-ds15"></script>
     <script src="/patrol.js?v=20261117-patrol4"></script>
     <script src="/statistics-ui.js?v=20261117-detail1"></script>
     <script src="/finding-detail.js?v=20261117-patrol1"></script>
-    <script src="/reporting-alerts.js?v=20261112-ds15"></script>
+    <script src="/reporting-alerts.js?v=20261124-flood4"></script>
     <script src="/reporting-ui.js?v=20261117-patrol1"></script>
     <script src="/redtag-ui.js?v=20261112-ds15"></script>
     <script src="/monitoring-ui.js?v=20261117-detail1"></script>
     <script src="/air-leak-ui.js?v=20261112-ds15"></script>
     <script src="/module-home-ui.js?v=20261112-ds15"></script>
-    <script src="/script.js?v=20261117-patrol3"></script>
+    <script src="/script.js?v=20261126-flood11"></script>
   </body>
 </html>

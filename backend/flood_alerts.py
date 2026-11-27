@@ -162,6 +162,10 @@ def report_status(handler, db, data):
     except (ValueError, OverflowError):
         handler.error_json(400, "Provide a device ID, sensor status, and a timestamp with a time zone. Flooded status also requires an event UUID.")
         return
+    db.execute("BEGIN IMMEDIATE")
+    previous = db.execute(
+        "SELECT status, simulated FROM flood_sensor_status WHERE device_id=?", (device_id,)
+    ).fetchone()
     db.execute("""
         INSERT INTO flood_sensor_status (device_id, location, status, status_since, event_id, last_seen, simulated, relay_on)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -171,6 +175,8 @@ def report_status(handler, db, data):
             simulated=excluded.simulated, relay_on=excluded.relay_on
     """, (device_id, location, status, status_since, event_id, now(), simulated, relay_on))
     db.commit()
+    if status == "normal" and previous and previous["status"] == "flooded" and previous["simulated"] == simulated:
+        flood_telegram.queue_water_level_normal(status_since, simulated)
     handler.send_json(200, {"ok": True})
 
 

@@ -193,7 +193,10 @@ class AccountFlowTests(unittest.TestCase):
         self.first_admin()
         cookie, _ = self.login("admin", "AdminPassword123!")
         self.assertEqual(self.request(path, cookie=cookie)[1]["devices"], [])
-        with patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": "test-device-token"}):
+        with (
+            patch.dict("os.environ", {"SHE_FLOOD_ALERT_TOKEN": "test-device-token"}),
+            patch.object(server.flood_alerts.flood_telegram, "queue_water_level_normal") as normal_notice,
+        ):
             self.assertEqual(self.request(status_path, "POST", report)[0], 401)
             token = "test-device-token"
             self.assertEqual(self.request(status_path, "POST", report, bearer=token)[0], 200)
@@ -210,6 +213,7 @@ class AccountFlowTests(unittest.TestCase):
             self.assertEqual(device["status"], "flooded")
             self.assertEqual(device["event_id"], flooded["event_id"])
             self.assertEqual(device["relay_on"], 1)
+            normal_notice.assert_not_called()
             self.assertEqual(self.request(status_path, "POST", {**flooded, "relay_on": "false"},
                                           bearer=token)[0], 400)
 
@@ -226,6 +230,9 @@ class AccountFlowTests(unittest.TestCase):
             self.assertEqual(device["status"], "normal")
             self.assertIsNone(device["event_id"])
             self.assertEqual(device["relay_on"], 0)
+            self.assertEqual(self.request(status_path, "POST", {**report, "relay_on": False},
+                                          bearer=token)[0], 200)
+            normal_notice.assert_called_once_with("2026-11-24T06:42:00.000000+00:00", False)
 
     def test_flood_weather_is_authenticated_and_separate_from_sensor_status(self):
         path = "/api/flood-alerts/weather"

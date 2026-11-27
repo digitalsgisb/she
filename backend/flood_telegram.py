@@ -46,13 +46,26 @@ def format_time(value):
 def send_alert(token, chat_id, event_id, detected_at, simulated):
     lines = [
         "TEST ONLY · SHE Digital" if simulated else "SHE Digital · EMERGENCY ALERT",
-        "Warning: Flood detected",
+        "Warning: Water level high",
         f"Detected: {format_time(detected_at)}",
         ("Simulated event. No siren command was sent." if simulated
          else "Stay clear of floodwater. If water is rising nearby, move to higher ground using a safe route. Follow your site’s emergency instructions."),
         "Please check the water level.",
     ]
     send_message(token, chat_id, f"flood alert {event_id}", lines)
+
+
+def queue_water_level_normal(status_since, simulated):
+    target = destination(simulated)
+    if not target:
+        return
+    lines = [
+        "TEST ONLY · SHE Digital" if simulated else "SHE Digital · Water level update",
+        "Water level is below the alert threshold.",
+        "The flood sensor has returned to normal.",
+        f"Reported: {format_time(status_since)}",
+    ]
+    WORKER.submit(send_message, *target, "water level normal notice", lines)
 
 
 def queue_health_notice(reading, online):

@@ -16,6 +16,9 @@ services:
       CMMS_URL: "${CMMS_URL:-}"
       CMMS_USERNAME: "${CMMS_USERNAME:-}"
       CMMS_PASSWORD: "${CMMS_PASSWORD:-}"
+      SHE_APPSHEET_CSV_URL: "${SHE_APPSHEET_CSV_URL:-}"
+      SHE_APPSHEET_PHOTOS_DIR: "${SHE_APPSHEET_PHOTOS_DIR:-/data/appsheet/Main_Images}"
+      SHE_APPSHEET_SYNC_MINUTES: "${SHE_APPSHEET_SYNC_MINUTES:-10}"
     volumes:
       - safety_data:/data
     healthcheck:

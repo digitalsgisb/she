@@ -37,7 +37,38 @@ Database migration runs automatically on application startup. Findings, photo ev
 docker compose up -d --build --force-recreate
 ```
 
-Validate the deployment by linking a test PIC account, submitting a finding, uploading an after photo from that phone, and verifying it from an Executive account. Existing Google Sheet/AppSheet findings are not imported automatically.
+Validate the deployment by linking a test PIC account, submitting a finding, uploading an after photo from that phone, and verifying it from an Executive account.
+
+## Migrating from AppSheet
+
+The old AppSheet app's records (Google Sheet tab **Main**) are imported into SHE Digital with their AppSheet Red Tag IDs, photos and closing remarks. While the team switches over, SHE keeps importing new and changed AppSheet rows.
+
+1. In the Google Sheet, use **File → Share → Publish to web**, choose the **Main** tab and **Comma-separated values (.csv)**, and copy the link.
+2. In Google Drive, download the AppSheet app's `Main_Images` folder and unzip it on the AI PC. Copy it into the data volume:
+   ```sh
+   docker compose exec safety-digital mkdir -p /data/appsheet
+   docker cp Main_Images safety-digital:/data/appsheet/
+   ```
+3. Add `SHE_APPSHEET_CSV_URL=<the link>` to `.env` and redeploy. Check first without writing anything:
+   ```sh
+   docker compose exec safety-digital python backend/appsheet_redtag.py --dry-run
+   ```
+   Then let the server run the import. It runs at startup and every `SHE_APPSHEET_SYNC_MINUTES` (default 10). Results with changes, ID clashes or errors appear in `docker compose logs safety-digital`. To run it immediately, use the same command without `--dry-run`.
+
+What the import does:
+
+- **Matching:** each row is matched on its Record Key, or on its Red Tag ID for old rows without a Record Key. Re-running the import never duplicates a finding.
+- **Changed rows:** if a row changes in AppSheet, the SHE finding is updated (AppSheet wins) and the change is added to its history. A finding deleted in SHE is not imported again.
+- **Sections and PICs:** section variants are merged into SHE's sections: Floor Carpet 1&2 / 3&4 → Floor Carpet, Roll Making 1/2 → Roll Making, Raw mat Store → Raw Material Store. `Yusop` becomes Yusof. A combined PIC such as `Abu/Nagen` is kept as typed and assigned to the first name's linked account.
+- **Blank fields** become `Not recorded`. Rows with no Date Open are empty AppSheet shells and are skipped.
+- **Classifications:** Type of Stop becomes `STOP 1`–`STOP 6` or `5S`. Rank becomes `A`/`B`/`C` or `5S`.
+- **Status:** Close → Closed, Open → Open, In Progress → In progress. A blank status is Closed when the row has a close date or after picture, and Open otherwise.
+- **History:** the before picture becomes the finding photo. Remarks, Date Close and After Picture become the closing action in the history. **Printed?** = TRUE marks the finding printed on its Printed Date.
+- **Issued by** shows `AppSheet`. The imported records are owned by the first administrator account.
+- **Missing photos:** a photo not found in `Main_Images` gets a grey placeholder. Copy a newer `Main_Images` folder and the next sync fills it in.
+- **ID clashes:** an AppSheet ID already used by a finding created in SHE is reported and skipped. SHE's own numbering continues after the highest imported number for the month. To avoid clashes, stop creating tags in AppSheet once the team starts creating them in SHE.
+
+When everyone uses SHE Digital, remove `SHE_APPSHEET_CSV_URL` from `.env`, redeploy, and unpublish the sheet. Tests: `python tests/run_tests.py test_redtag_appsheet`.
 
 Backend checks: `python -m unittest -v test_server test_reporting.ReportingTests test_redtag.GenbaTests`. The new genba tests use an in-memory HTTP transport to test authenticated routes without external network access. The browser QA script covers desktop/mobile form submission, restricted PIC navigation, camera/gallery controls, image optimization, and a failed-send retry.
 

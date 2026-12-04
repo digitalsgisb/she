@@ -33,6 +33,7 @@ import access
 import she_statistics
 import she_monitoring
 import redtag
+import appsheet_redtag
 import flood_alerts
 import flood_weather
 
@@ -191,6 +192,7 @@ def init_db() -> None:
         reporting.reporting_alerts.init(db)
         she_monitoring.init(db)
         redtag.init(db)
+        appsheet_redtag.init(db)
         for table, column, definition in [
             ('patrols', 'template_json', "TEXT NOT NULL DEFAULT 'null'"),
             ('patrols', 'completed', 'INTEGER NOT NULL DEFAULT 1'),
@@ -1356,6 +1358,9 @@ def main() -> None:
     photo_sync_worker = Thread(target=reporting.run_order_photo_sync, args=(database, photo_sync_stop),
                                name='she-order-photos', daemon=True)
     photo_sync_worker.start()
+    if appsheet_redtag.configured():  # AppSheet Red Tag migration sync; off once the setting is removed
+        Thread(target=appsheet_redtag.run_sync, args=(database, photo_sync_stop),
+               name='she-appsheet-redtag', daemon=True).start()
     print(f"SHE Digital listening on port {PORT}", flush=True)
     try:
         server.serve_forever()

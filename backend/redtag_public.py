@@ -2,8 +2,7 @@
 
 Each printed QR holds /tag/<id>/<signature>. The signature is an HMAC of the finding id with
 a key kept in the database, so a link opens only its own tag and ids cannot be guessed.
-Anyone holding the tag can read it and send an action with an after photo; only an
-Executive/Admin in the app can then resolve or close it.
+Anyone holding the tag can read it; sending an action with an after photo closes the tag.
 """
 import hashlib
 import hmac
@@ -18,7 +17,7 @@ SIGNATURE = 24  # hex characters (96 bits)
 PATH = re.compile(r'/api/public/red-tags/(\d{1,12})/([0-9a-f]{%d})(/photo|/updates|/updates/(\d{1,12})/photo)?' % SIGNATURE)
 RATE_LOCK = Lock()
 ATTEMPTS = {}
-PIC_STATUSES = ('In progress', 'Action taken · awaiting review')
+PIC_STATUSES = ('In progress', 'Closed')
 
 
 def init(db):
@@ -93,8 +92,8 @@ def post(h, db, path, data):
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
             raise ValueError('Add your name (up to 80 characters).')
         raw, mime = redtag.decode_photo(data['after_photo']) if data.get('after_photo') else (None, None)
-        if status == 'Action taken · awaiting review' and not raw:
-            raise ValueError('Add an after photo to send your action to SHE.')
+        if status == 'Closed' and not raw:
+            raise ValueError('Add an after photo to close this red tag.')
         db.execute('BEGIN IMMEDIATE')
         row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (row['id'],)).fetchone()
         if row['status'] in ('Resolved', 'Closed'):

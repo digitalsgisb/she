@@ -1,5 +1,5 @@
 /* The page a printed red tag's QR opens: no sign-in. The PIC reads the hazard, says what was
-   done, adds an after photo and sends it to SHE. Only SHE closes the tag, in the app. */
+   done and adds an after photo, which closes the tag. */
 (() => {
   const root = document.getElementById('tagRoot');
   const [, , id, signature] = location.pathname.split('/');
@@ -27,19 +27,19 @@
   }
 
   function form(f) {
-    if (closed(f.status)) return `<section class="tag-done"><strong>This red tag is ${esc(f.status.toLowerCase())}.</strong><p>SHE has verified the fix. Nothing else is needed.</p></section>`;
+    if (closed(f.status)) return `<section class="tag-done"><strong>This red tag is ${esc(f.status.toLowerCase())}.</strong><p>The fix is recorded. Nothing else is needed.</p></section>`;
     let name = '';
     try { name = localStorage.getItem('she-tag-name') || ''; } catch { /* Private mode: type the name each time. */ }
     return `<form class="tag-form" novalidate>
-      <h2>${f.status === REVIEW ? 'Add another update' : 'Update the action'}</h2>
-      ${f.status === REVIEW ? '<p class="tag-quiet">Your last update is waiting for SHE to verify. Send another if something changed.</p>' : ''}
+      <h2>Close this red tag</h2>
+      <p class="tag-quiet">Fixed it? Say what you did and add an after photo. Not finished yet? Save it as in progress.</p>
       <label>What did you do?<textarea name="note" rows="4" maxlength="2000" required placeholder="For example: Replaced the broken pallet and cleared the lane."></textarea></label>
       <fieldset class="tag-photo"><legend>After photo</legend>
         <div class="tag-photo-choices"><label class="tag-photo-choice">Take a photo<input name="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><label class="tag-photo-choice">Choose from gallery<input name="gallery" type="file" accept="image/jpeg,image/png,image/webp"></label></div>
         <img class="tag-preview" alt="Your after photo" hidden></fieldset>
       <label>Your name<input name="name" maxlength="80" autocomplete="name" required value="${esc(name || (f.pic !== 'Not recorded' ? f.pic : ''))}"></label>
       <p class="tag-error" role="alert" hidden></p>
-      <button type="submit" class="primary-button" data-status="${REVIEW}">Send to SHE for verification</button>
+      <button type="submit" class="primary-button" data-status="Closed">Close red tag</button>
       <button type="submit" class="secondary-button" data-status="In progress">Save as in progress</button>
     </form>`;
   }
@@ -75,7 +75,7 @@
     }));
     el.addEventListener('submit', async event => {
       event.preventDefault();
-      const status = event.submitter?.dataset.status || REVIEW, buttons = el.querySelectorAll('button');
+      const status = event.submitter?.dataset.status || 'Closed', buttons = el.querySelectorAll('button');
       const note = el.elements.note.value.trim(), name = el.elements.name.value.trim();
       error.hidden = true;
       if (!note) { el.elements.note.focus(); return fail('Describe what was done.'); }
@@ -84,7 +84,7 @@
       if (event.submitter) event.submitter.textContent = 'Sending…';
       try {
         await photoReady;
-        if (status === REVIEW && !photo) throw new Error('Add an after photo to send your action to SHE.');
+        if (status === 'Closed' && !photo) throw new Error('Add an after photo to close this red tag.');
         await request('POST', {status, note, name, revision: data.finding.revision, ...(photo ? {after_photo: photo} : {})});
         try { localStorage.setItem('she-tag-name', name); } catch { /* Not saved; fine. */ }
         photo = '';
@@ -92,7 +92,7 @@
         render();
         const done = document.createElement('p');
         done.className = 'tag-sent'; done.setAttribute('role', 'status');
-        done.textContent = status === REVIEW ? 'Sent. SHE will check the fix and close the tag.' : 'Saved as in progress.';
+        done.textContent = status === 'Closed' ? 'Closed. Thank you for fixing it.' : 'Saved as in progress.';
         root.querySelector('.tag-card').after(done);
         done.scrollIntoView({block: 'center', behavior: 'smooth'});
       } catch (e) { fail(e.message); buttons.forEach(b => { b.disabled = false; }); if (event.submitter) event.submitter.textContent = original; }

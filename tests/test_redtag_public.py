@@ -51,26 +51,32 @@ class PublicTagTests(unittest.TestCase):
         self.assertEqual(self.request(api.replace(f"/{finding['id']}/", f"/{other['id']}/"))[0], 404)
         self.assertEqual(self.request('/tag/%d/%s' % (finding['id'], 'f' * 24))[0], 200)  # page loads, API refuses
 
-    def test_pic_sends_an_action_and_only_she_closes(self):
+    def test_pic_closes_the_tag_by_sending_an_after_photo(self):
         finding, _, api = self.tag()
         revision = self.request(api)[1]['finding']['revision']
         base = dict(note='Replaced the guard.', name='Fareez', revision=revision)
-        status, result, _ = self.request(api + '/updates', 'POST', dict(base, status='Action taken · awaiting review'))
-        self.assertEqual(status, 400, result)  # after photo required
-        self.assertEqual(self.request(api + '/updates', 'POST', dict(base, status='Closed', after_photo=PHOTO))[0], 400)
+        status, result, _ = self.request(api + '/updates', 'POST', dict(base, status='Closed'))
+        self.assertEqual(status, 400, result)  # after photo required to close
+        self.assertEqual(self.request(api + '/updates', 'POST', dict(base, status='Resolved', after_photo=PHOTO))[0], 400)
         self.assertEqual(self.request(api + '/updates', 'POST', dict(base, name='', status='In progress'))[0], 400)
-        status, result, _ = self.request(api + '/updates', 'POST', dict(base, status='Action taken · awaiting review', after_photo=PHOTO))
+        status, result, _ = self.request(api + '/updates', 'POST', dict(base, status='Closed', after_photo=PHOTO))
         self.assertEqual(status, 200, result)
-        self.assertEqual(self.request(api + '/updates', 'POST', dict(base, status='In progress'))[0], 409)  # stale revision
         data = self.request(api)[1]
-        self.assertEqual(data['finding']['status'], 'Action taken · awaiting review')
+        self.assertEqual(data['finding']['status'], 'Closed')
         self.assertEqual(data['updates'][-1]['actor'], 'Fareez (via QR)')
         self.assertTrue(self.status_of(f"{api}/updates/{data['updates'][-1]['id']}/photo")[1].startswith(PNG))
-        # SHE verifies in the app; the QR page then refuses more updates.
-        detail = self.request('/api/red-tags/%d' % finding['id'], cookie=self.admin)[1]['finding']
-        self.assertEqual(self.request('/api/red-tags/%d' % finding['id'], 'PATCH', dict(status='Closed', note='Verified', revision=detail['revision']), self.admin, self.csrf)[0], 200)
-        revision = self.request(api)[1]['finding']['revision']
-        self.assertEqual(self.request(api + '/updates', 'POST', dict(base, status='In progress', revision=revision))[0], 409)
+        # A closed tag takes no more QR updates.
+        self.assertEqual(self.request(api + '/updates', 'POST', dict(base, status='In progress', revision=data['finding']['revision']))[0], 409)
+
+    def test_assigned_pic_closes_in_the_app_with_an_after_photo(self):
+        finding, _, _ = self.tag()
+        path = '/api/red-tags/%d' % finding['id']
+        revision = self.request(path, cookie=self.pic)[1]['finding']['revision']
+        self.assertEqual(self.request(path, 'PATCH', dict(status='Closed', note='Done', revision=revision), self.pic, self.pic_csrf)[0], 403)
+        self.assertEqual(self.request(path, 'PATCH', dict(status='Resolved', note='Done', revision=revision, after_photo=PHOTO), self.pic, self.pic_csrf)[0], 403)
+        status, result, _ = self.request(path, 'PATCH', dict(status='Closed', note='Guard replaced', revision=revision, after_photo=PHOTO), self.pic, self.pic_csrf)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.request(path, cookie=self.admin)[1]['finding']['status'], 'Closed')
 
     def test_print_sheet_uses_qr_links_and_can_open_in_the_app_popup(self):
         finding, link, _ = self.tag()

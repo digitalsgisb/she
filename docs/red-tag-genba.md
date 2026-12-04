@@ -29,9 +29,9 @@ Tags imported from AppSheet carry a dashed **AppSheet** stamp on their card, in 
 
 ## PIC update from the QR (no sign-in)
 
-The QR on each printed tag opens that tag's own page at `/tag/<id>/<code>`, with no sign-in. The PIC sees the hazard, before photo and history, writes what was done, adds an after photo (camera or gallery) and their name, then chooses **Send to SHE for verification** or **Save as in progress**. The update appears in the tag's history as `<name> (via QR)`. Only an Executive or Admin can resolve or close the tag, in the app; after that the QR page shows it as closed.
+The QR on each printed tag opens that tag's own page at `/tag/<id>/<code>`, with no sign-in. The PIC sees the hazard, before photo and history, writes what was done, adds an after photo (camera or gallery) and their name, then chooses **Close red tag** or **Save as in progress**. Sending the after photo closes the tag straight away; no SHE verification step. The update appears in the tag's history as `<name> (via QR)`. In the app, an assigned PIC closes a tag the same way: **Close red tag** with an after photo. Executives and Admins can still close or resolve any tag, with or without a photo, and can reopen one by setting it back to Open.
 
-The code in the link is signed with a key stored in the SHE database, so a link opens only its own tag and other tag numbers can't be guessed. Anyone holding the printed tag can send an update, which is why SHE still verifies every fix. Tags printed before this change have the old QR, which asks for sign-in; reprint them to get the no-sign-in link. Updates from one network are limited to 30 per 10 minutes.
+The code in the link is signed with a key stored in the SHE database, so a link opens only its own tag and other tag numbers can't be guessed. Anyone holding the printed tag can close it with a photo, so SHE should review the after photos in the tag history. Tags printed before this change have the old QR, which asks for sign-in; reprint them to get the no-sign-in link. Updates from one network are limited to 30 per 10 minutes.
 
 ## Print and Google Sheets export
 

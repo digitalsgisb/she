@@ -37,8 +37,8 @@ class PrintedQrTests(unittest.TestCase):
         self.assertEqual(len(codes),2)
         self.assertNotEqual(codes[0],codes[1])
         for finding_id in (1,2):
-            self.assertIn(f'https://she.example/#/red-tag/{finding_id}',printed)
-            self.assertEqual(self.request(f'/api/red-tags/{finding_id}')[0],401)
+            self.assertRegex(printed,rf'https://she\.example/tag/{finding_id}/[0-9a-f]{{24}}"')
+            self.assertEqual(self.request(f'/api/red-tags/{finding_id}')[0],401)  # the app API still needs sign-in
             self.assertEqual(self.request(f'/api/red-tags/{finding_id}',cookie=cookie)[0],200)
         status,_,_=self.request('/api/users','POST',dict(username='reader',display_name='Another User',
             password='AnotherPassword123!',role='user'),cookie,csrf)

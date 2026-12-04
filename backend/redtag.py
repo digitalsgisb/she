@@ -302,8 +302,10 @@ def change(h, db, path, method, data, user):
             status, note = data.get('status'), data.get('note', '')
             if status not in STATUSES or not isinstance(note, str) or not 1 <= len(note.strip()) <= 2000:
                 raise ValueError('Choose a valid status and add an action note of up to 2,000 characters.')
-            if status in ('Resolved', 'Closed') and user['role'] not in ('admin', 'executive'):
-                h.error_json(403, 'An Executive or Admin must verify resolved or closed findings.')
+            # The PIC closes a tag by sending the after photo; only Executives/Admins can resolve or close without one.
+            pic_closing = status == 'Closed' and bool(data.get('after_photo'))
+            if status in ('Resolved', 'Closed') and user['role'] not in ('admin', 'executive') and not pic_closing:
+                h.error_json(403, 'Add an after photo to close this red tag.')
                 return
             if type(data.get('revision')) is not int or data['revision'] != row['revision']:
                 h.error_json(409, 'This finding changed. Reopen it before updating.')

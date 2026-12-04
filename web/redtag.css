@@ -96,3 +96,6 @@
 }
 
 .genba-delete-button{min-height:48px;padding:12px 16px;border:1px solid oklch(0.814 0.059 23.7);border-radius:9px;background:oklch(0.973 0.013 28.9);color:oklch(0.477 0.158 28.1);font:700 13px Arial,sans-serif;cursor:pointer}.genba-delete-button:hover{background:oklch(0.93 0.031 30.2)}.genba-delete-button:focus-visible{outline:3px solid oklch(0.52 0.161 28.5);outline-offset:3px}.genba-delete-button:disabled{opacity:.6;cursor:wait}
+
+.genba-print.is-embedded{background:oklch(0.95 0.004 160)}.genba-print.is-embedded .genba-print-toolbar{display:none}.genba-print.is-embedded .genba-print-sheet:first-of-type{margin-top:16px}
+@media print{.genba-print.is-embedded{background:white}}

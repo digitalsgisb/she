@@ -33,6 +33,7 @@ import access
 import she_statistics
 import she_monitoring
 import redtag
+import redtag_public
 import appsheet_redtag
 import flood_alerts
 import flood_weather
@@ -192,6 +193,7 @@ def init_db() -> None:
         reporting.reporting_alerts.init(db)
         she_monitoring.init(db)
         redtag.init(db)
+        redtag_public.init(db)
         appsheet_redtag.init(db)
         for table, column, definition in [
             ('patrols', 'template_json', "TEXT NOT NULL DEFAULT 'null'"),
@@ -323,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
             limit = 7_000_000 if re.fullmatch(r"/api/cmms/work-orders/[a-zA-Z0-9-]+/attachments", urlsplit(self.path).path) else 16_384
             if urlsplit(self.path).path.startswith(('/api/patrol-templates', '/api/patrols')):
                 limit = 600_000
-            if urlsplit(self.path).path.startswith('/api/red-tags'):
+            if urlsplit(self.path).path.startswith(('/api/red-tags', '/api/public/red-tags/')):
                 limit = 3_000_000
             if urlsplit(self.path).path.startswith('/api/reporting/'):
                 limit = 9_000_000
@@ -447,6 +449,10 @@ class Handler(BaseHTTPRequestHandler):
                 if session:
                     she_monitoring.get(self, db, path, session[0])
             return
+        if path.startswith('/api/public/red-tags/'):
+            with database() as db:
+                redtag_public.get(self, db, path)
+            return
         if path.startswith("/api/red-tags"):
             with database() as db:
                 session = self.authorize(db)
@@ -539,6 +545,9 @@ class Handler(BaseHTTPRequestHandler):
         assets.update({'/report': WEB / 'report.html', '/report/': WEB / 'report.html',
                        '/report.html': WEB / 'report.html', '/reporting-ui.js': WEB / 'reporting-ui.js',
                        '/reporting.css': WEB / 'reporting.css'})
+        assets.update({'/tag.js': WEB / 'tag.js', '/tag.css': WEB / 'tag.css'})
+        if re.fullmatch(r'/tag/\d{1,12}/[0-9a-f]{24}', path):
+            assets[path] = WEB / 'tag.html'
         if re.fullmatch(r"/brand/[1-4]\.png|/icons/(?:icon-192|icon-512|maskable-512|apple-touch-icon)\.png", path):
             assets[path] = WEB / "public" / path.lstrip("/")
         file = assets.get(path)
@@ -660,6 +669,9 @@ class Handler(BaseHTTPRequestHandler):
                     reporting.submit(self, db, data)
                 except (ValueError, TypeError) as error:
                     self.error_json(400, str(error))
+                return
+            if method == 'POST' and path.startswith('/api/public/red-tags/'):
+                redtag_public.post(self, db, path, data)
                 return
             if method == "POST" and path == "/api/login":
                 self.login(db, data)

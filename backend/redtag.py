@@ -100,14 +100,21 @@ def listed(db, rows):
                  imported_at=source.get(r['id'], {}).get('synced_at')) for r in rows]
 
 
-def send_bytes(h, content, mime, filename=None):
+def send_bytes(h, content, mime, filename=None, frameable=False):
     h.send_response(200)
     h.send_header('Content-Type', mime)
     h.send_header('Content-Length', str(len(content)))
     h.send_header('Cache-Control', 'no-store')
     if filename:
         h.send_header('Content-Disposition', 'attachment; filename="' + filename + '"')
-    h.security_headers()
+    if frameable:
+        # The print sheet opens inside the app's own print popup, so only this page may be framed, by SHE itself.
+        h.send_header('X-Content-Type-Options', 'nosniff')
+        h.send_header('X-Frame-Options', 'SAMEORIGIN')
+        h.send_header('Referrer-Policy', 'no-referrer')
+        h.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'")
+    else:
+        h.security_headers()
     h.end_headers()
     h.wfile.write(content)
 
@@ -169,7 +176,9 @@ def get(h, db, path, user):
             rows = db.execute('SELECT * FROM redtag_findings WHERE finding_date=? ORDER BY id', (day,)).fetchall()
         rows = [row for row in rows if can_view(row, user)]
         if path.endswith('/print'):
-            send_bytes(h, print_html(rows, day).encode(), 'text/html; charset=utf-8')
+            import redtag_public
+            page = print_html(rows, day, lambda finding_id: redtag_public.link(db, finding_id), embedded=query.get('embed') == ['1'])
+            send_bytes(h, page.encode(), 'text/html; charset=utf-8', frameable=True)
         elif path.endswith('/export'):
             output = io.StringIO(newline='')
             writer = csv.writer(output)
@@ -388,11 +397,12 @@ def qr_svg(url):
             f'<rect width="{size}" height="{size}" fill="#fff"/><path d="{path}" fill="#000"/></svg>')
 
 
-def print_html(rows, day):
+def print_html(rows, day, link=None, embedded=False):
+    link = link or finding_link
     esc = lambda value: html.escape(str(value))
     cards = []
     for r in rows:
-        url = finding_link(r['id'])
+        url = link(r['id'])
         fields = [('Area', r['section']), ('Equip', r['machine']), ('PIC', r['pic']),
                   ('Date', date.fromisoformat(r['finding_date']).strftime('%d/%m/%y')),
                   ('Status', r['status']), ('Type of stop', r['type_of_stop']), ('Rank', r['rank']),
@@ -406,11 +416,11 @@ def print_html(rows, day):
     sheets = ['<section class="genba-print-sheet">' + ''.join(cards[start:start+6]) + '</section>'
               for start in range(0, len(cards), 6)]
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Safety genba · ' + esc(day) + '</title><link rel="stylesheet" href="/redtag.css?v=20261021-print-button1"></head><body class="genba-print">'
+            '<title>Safety genba · ' + esc(day) + '</title><link rel="stylesheet" href="/redtag.css?v=20261204-popup1"></head><body class="genba-print' + (' is-embedded' if embedded else '') + '">'
             '<div class="genba-print-toolbar"><div class="genba-print-toolbar-heading"><h1>Safety genba findings · ' + esc(day) + '</h1>'
             '<button id="genbaPrintButton" type="button"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6z"/><path d="M17 11h1"/></svg>Print / Save PDF</button></div><p>' + str(len(rows)) +
             ' finding(s). Print on A4 at 100% / actual size, with browser headers and footers turned off.</p></div>' +
-            ''.join(sheets) + ('<p>No findings for this date.</p>' if not rows else '') + '<script src="/redtag-print.js?v=20261021-print1"></script></body></html>')
+            ''.join(sheets) + ('<p>No findings for this date.</p>' if not rows else '') + '<script src="/redtag-print.js?v=20261204-popup1"></script></body></html>')
 
 
 def decode_photo(photo):

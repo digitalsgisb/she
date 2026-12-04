@@ -233,5 +233,39 @@ const RedTagTracker = (() => {
 
   function refresh() { if (view.root?.isConnected) load(); }
 
+  /* ---------- Print popup: any print link in the app opens the A4 sheet here, not in a new tab ---------- */
+  let printer = null;
+  function printDialog() {
+    if (printer) return printer;
+    printer = document.createElement('dialog');
+    printer.className = 'rt-printer';
+    printer.setAttribute('aria-labelledby', 'rtPrinterTitle');
+    printer.innerHTML = `<header class="rt-printer-head"><div><h2 id="rtPrinterTitle"></h2><p>Print on A4 at 100% (actual size) with headers and footers off.</p></div>
+      <button type="button" class="primary-button" data-rt-print-now disabled>${icon('tag', 17)} Print / Save PDF</button><button type="button" class="secondary-button" data-rt-print-close>Close</button></header>
+      <div class="rt-printer-body"><iframe title="Red tag print preview"></iframe></div>`;
+    document.body.append(printer);
+    const frame = printer.querySelector('iframe'), print = printer.querySelector('[data-rt-print-now]');
+    frame.addEventListener('load', () => { print.disabled = !frame.getAttribute('src'); });
+    print.addEventListener('click', () => frame.contentWindow?.print());
+    printer.addEventListener('click', event => { if (event.target === printer || event.target.closest('[data-rt-print-close]')) printer.close(); });
+    printer.addEventListener('close', () => { frame.removeAttribute('src'); print.disabled = true; });
+    return printer;
+  }
+  function openPrint(href, title) {
+    const dialog = printDialog(), url = new URL(href, location.origin);
+    url.searchParams.set('embed', '1');
+    const day = url.searchParams.get('date');
+    dialog.querySelector('#rtPrinterTitle').textContent = title || (day ? `Red tags for ${fmt(day, {weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'})}` : 'Print red tag');
+    dialog.querySelector('iframe').src = url.pathname + url.search;
+    if (!dialog.open) dialog.showModal();
+  }
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="/api/red-tags/print"]');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const tag = link.closest('.modal-card, #modalBody')?.querySelector('#modalTitle')?.textContent;
+    openPrint(link.getAttribute('href'), link.id === 'genbaPrintOne' && tag ? `Print ${tag}` : '');
+  });
+
   return {mount, refresh, stamp};
 })();

@@ -16,6 +16,7 @@ const {chromium}=require(process.env.SHE_QA_PLAYWRIGHT||'playwright');
     requests++;if(delayed)await new Promise(r=>setTimeout(r,300));
     return fail?json({error:'Test connection failure'},503):json({templates:[template]});
    }
+   if(path==='/api/patrols/findings')return json({findings:empty?[]:[1,2].map(id=>({patrol_id:id,key:'q_general_1',label:'Emergency exits are clear and accessible',remark:'',status:'open',update_count:0,created_at:1793840000+id*86400,inspector:'Sara',title:'Daily Safety Patrol Checklist',before_url:'',after_url:'',before_count:0,after_count:0})),patrols_by_day:{}});
    if(path==='/api/patrols')return json({patrols:[]});
    if(path==='/api/reporting/notifications')return json({unread:0,latest_id:0,reports:[],push:{enabled:false}});
    if(path.startsWith('/api/'))return json({configured:false,counts:{reports:0,genba:0,patrols:0},recent:[],forms:[],reports:[]});
@@ -25,7 +26,7 @@ const {chromium}=require(process.env.SHE_QA_PLAYWRIGHT||'playwright');
   });
   await page.goto('https://she.test/#/patrol-home');
   await page.locator('[data-patrol-count=today]').filter({hasText:'3'}).waitFor();
-  assert.equal(await page.locator('[data-patrol-attention] tbody tr').count(),2);
+  await page.locator('[data-patrol-tracker] .pt-item').first().waitFor();assert.equal(await page.locator('[data-patrol-tracker] .pt-item').count(),2);
   assert.equal(await page.locator('.patrol-week-day').count(),7);
   assert.equal(await page.locator('.module-tabs [aria-current]').textContent(),'Overview');
   await page.evaluate(()=>{window.savedPatrolTabs=document.querySelector('.module-tabs');window.savedMobileTabs=document.querySelector('.mobile-tabbar').firstElementChild;});

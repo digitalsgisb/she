@@ -255,3 +255,7 @@ The header shows the installed-app icon and a profile menu with the signed-in na
 ## Patrol follow-up and photo cards
 
 Report, recent activity and patrol cards show a side photo when available. Missing images use a camera placeholder. Patrol History defaults to all completed patrols, newest first, with compact Week/Month filters and Load older patrols. Needs attention on Patrol Overview includes unresolved findings from any date. Follow up opens that original patrol and its action form; updates and photos stay attached to it. Action taken waits for SHE review, and resolving removes it from Needs attention. Existing account visibility rules apply.
+
+## Per-item patrol tracking
+
+Each NOT OK item on a patrol is now followed up and closed on its own. **Patrol tracking** on the Safety Patrol overview shows a month calendar: one tally mark per NOT OK item, coloured Open (amber), In progress (blue) or Closed (green), and a tick for days patrolled with every item OK. Next to it, **Needs follow-up** lists every item not yet closed, oldest first; pick a day to see that day's items instead. **Follow up** opens a panel for that one item with its before photo, fix photos, history and a status choice. Only Executives and Admins can close an item. The patrol is closed once all its items are closed. Updates made before this change, and CMMS closures, still apply to every item on the patrol. The patrol page lists its items the same way, and **Awaiting review** counts items waiting for SHE to verify.

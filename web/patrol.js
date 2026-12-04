@@ -37,54 +37,12 @@ const patrolSections = [
 
 const isPatrolRoute=key=>['patrol-home','daily-safety-patrol','patrol-overview','checklist-builder'].includes(key);
 function renderPatrolHome() {
-  renderPatrolContent(`<div class="page inner-page patrol-page patrol-home-page">${patrolNavigation()}<section class="patrol-home-hero"><div><h1>Safety Patrol</h1><a class="primary-button" href="#/daily-safety-patrol">${icon('clipboard',19)} Start checklist ${icon('arrow',18)}</a></div></section><div class="patrol-home-stats"><div><span>Completed today</span><strong data-patrol-count="today" class="ds-count-loading">—</strong></div><div><span>This month</span><strong data-patrol-count="month" class="ds-count-loading">—</strong></div><div><span>Awaiting review</span><strong data-patrol-count="awaiting_review" class="ds-count-loading">—</strong></div></div><section class="patrol-attention"><div class="exec-section-heading"><h2>Patrol tracking</h2><a href="#/patrol-overview">View history →</a></div><p data-patrol-open class="patrol-attention-count">Checking findings…</p><div data-patrol-attention aria-live="polite"></div></section><details class="patrol-home-week"><summary>Last 7 days <small data-patrol-scope></small></summary><div data-patrol-week class="patrol-week-bars" aria-label="Daily completed inspections"></div></details><div class="patrol-home-tools"><a href="#/patrol-overview">${icon('clock',22)}<span><strong>Patrol history</strong><small>Browse reports and follow up</small></span>${icon('chevron',18)}</a><a href="#/checklist-builder">${icon('clipboard',22)}<span><strong>Checklist builder</strong><small>Create or update a checklist</small></span>${icon('chevron',18)}</a></div><p class="form-error" data-patrol-home-error role="alert" hidden></p><button type="button" class="secondary-button" data-patrol-home-refresh>Refresh activity</button></div>`);
+  renderPatrolContent(`<div class="page inner-page patrol-page patrol-home-page">${patrolNavigation()}<section class="patrol-home-hero"><div><h1>Safety Patrol</h1><a class="primary-button" href="#/daily-safety-patrol">${icon('clipboard',19)} Start checklist ${icon('arrow',18)}</a></div></section><div class="patrol-home-stats"><div><span>Completed today</span><strong data-patrol-count="today" class="ds-count-loading">—</strong></div><div><span>This month</span><strong data-patrol-count="month" class="ds-count-loading">—</strong></div><div><span>Awaiting review</span><strong data-patrol-count="awaiting_review" class="ds-count-loading">—</strong></div></div><section class="patrol-attention patrol-tracking"><div class="exec-section-heading"><h2>Patrol tracking</h2><a href="#/patrol-overview">View history →</a></div><p class="patrol-tracking-intro">Every NOT OK item is tracked on its own. Pick a day to see that patrol, or work through the open list.</p><div data-patrol-tracker></div></section><details class="patrol-home-week"><summary>Last 7 days <small data-patrol-scope></small></summary><div data-patrol-week class="patrol-week-bars" aria-label="Daily completed inspections"></div></details><div class="patrol-home-tools"><a href="#/patrol-overview">${icon('clock',22)}<span><strong>Patrol history</strong><small>Browse reports and follow up</small></span>${icon('chevron',18)}</a><a href="#/checklist-builder">${icon('clipboard',22)}<span><strong>Checklist builder</strong><small>Create or update a checklist</small></span>${icon('chevron',18)}</a></div><p class="form-error" data-patrol-home-error role="alert" hidden></p><button type="button" class="secondary-button" data-patrol-home-refresh>Refresh activity</button></div>`);
   const root=content.querySelector('.patrol-home-page');
   delete root.dataset.snapshot;
   root.querySelector('[data-patrol-home-refresh]').onclick=()=>loadPatrolHome(root);
+  PatrolTracker.mount(root.querySelector('[data-patrol-tracker]'));
   loadPatrolHome(root);
-}
-
-function patrolOverviewTable(rows,today){
-  if(!rows.length)return '<p class="patrol-empty">'+'No inspections yet.'+'</p>';
-  const timeZone='Asia/Kuala_Lumpur';
-  const dayKey=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
-  const dateLabel=new Intl.DateTimeFormat('en-MY',{timeZone,day:'numeric',month:'short',year:'numeric'});
-  const yesterday=new Date(today+'T12:00:00+08:00');
-  yesterday.setUTCDate(yesterday.getUTCDate()-1);
-  const previous=dayKey.format(yesterday);
-  return SHEStats.recordsTable(rows.map(row=>{
-    const date=new Date(row.created_at*1000),key=dayKey.format(date);
-    const issues=row.issues||[];
-    const findings=row.findings??issues.length;
-    const description=[findings?findings+' NOT OK':'No NOT OK items',
-      ...issues.slice(0,3).map(item=>[item.label,item.remark].filter(Boolean).join(' · ')),
-      !issues.length&&row.remarks,issues.length>3?'+'+(issues.length-3)+' more findings':''].filter(Boolean).join('\n');
-    const status=patrolStatusLabels[row.status]||'Open';
-    const statusTone=row.status==='resolved'?'is-complete':row.status==='action_taken'?'is-in-progress':'is-open';
-    return {patrolId:row.id,title:row.title,reference:'#'+row.id,date:key===today?'Today':key===previous?'Yesterday':dateLabel.format(date),
-      context:row.inspector,description,status,statusTone,needsAttention:row.status!=='resolved',
-      photo_url:row.thumbnail_url,after_url:row.after_url};
-  }),0,'Inspector');
-}
-
-function bindPatrolOverviewDetails(table,rows){
-  table.onclick=event=>{
-    const button=event.target.closest('[data-expand-patrol]');
-    if(!button)return;
-    const expanded=table.querySelector('[aria-expanded=true]');
-    expanded?.setAttribute('aria-expanded','false');
-    table.querySelector('.patrol-overview-detail')?.remove();
-    if(expanded===button)return;
-    const patrol=rows.find(row=>String(row.id)===button.dataset.expandPatrol);
-    const detail=button.closest('tr').insertAdjacentElement('afterend',document.createElement('tr'));
-    detail.className='patrol-overview-detail';
-    const issues=patrol.issues||[];
-    const findings=issues.length?'<ul>'+issues.map(issue=>'<li>'+escapeHtml(issue.label)+(issue.remark?' · '+escapeHtml(issue.remark):'')+'</li>').join('')+'</ul>':'';
-    const remarks=patrol.remarks?'<p>'+escapeHtml(patrol.remarks)+'</p>':'';
-    const href='#/daily-safety-patrol/'+patrol.id;
-    detail.innerHTML='<td colspan="7"><div class="patrol-overview-detail-copy"><strong>Patrol #'+escapeHtml(patrol.id)+'</strong>'+(findings+remarks||'<p>No findings recorded.</p>')+'<a class="secondary-button" href="'+href+(patrol.status==='resolved'?'':'?followup=1')+'">'+(patrol.status==='resolved'?'View full patrol':'Open follow-up')+' →</a></div></td>';
-    button.setAttribute('aria-expanded','true');
-  };
 }
 
 async function loadPatrolHome(root=content.querySelector('.patrol-home-page')) {
@@ -92,19 +50,13 @@ async function loadPatrolHome(root=content.querySelector('.patrol-home-page')) {
   const userId=currentUser.id,button=root.querySelector('[data-patrol-home-refresh]');
   root.dataset.loading='true';button.disabled=true;
   try{
+    PatrolTracker.refresh();
     const data=await api('/api/patrols/summary');
     if(!root.isConnected||currentRoute()!=='patrol-home'||currentUser?.id!==userId)return;
     const snapshot=JSON.stringify(data);
     if(root.dataset.snapshot===snapshot){root.querySelector('[data-patrol-home-error]').hidden=true;return;}
     root.dataset.snapshot=snapshot;
     root.querySelectorAll('[data-patrol-count]').forEach(el=>el.textContent=data.counts[el.dataset.patrolCount]);
-    root.querySelector('[data-patrol-open]').textContent=data.attention_total?`${data.attention_total} unresolved ${data.attention_total===1?'patrol':'patrols'} · all dates`:'No unresolved findings';
-    const table=root.querySelector('[data-patrol-attention]');
-    const attention=data.attention||[];
-    const attentionIds=new Set(attention.map(row=>row.id));
-    const rows=[...attention,...data.recent.filter(row=>!attentionIds.has(row.id))];
-    table.innerHTML=patrolOverviewTable(rows,data.date);
-    bindPatrolOverviewDetails(table,rows);
     root.querySelector('[data-patrol-scope]').textContent=data.scope==='team'?'TEAM ACTIVITY':'YOUR ACTIVITY';
     const max=Math.max(1,...data.week.map(day=>day.count));
     root.querySelector('[data-patrol-week]').innerHTML=data.week.some(day=>day.count>0)?data.week.map(day=>`<div class="patrol-week-day" ${day.date===data.date?'data-today':''}><strong>${day.count}</strong><span class="patrol-week-track">${day.count>0?`<i style="height:${day.count/max*100}%"></i>`:''}</span><small>${new Date(day.date+'T12:00:00+08:00').toLocaleDateString('en-MY',{weekday:'short',timeZone:'Asia/Kuala_Lumpur'})}</small></div>`).join(''):'<p class="patrol-empty">No completed patrols in the last 7 days.</p>';
@@ -169,11 +121,11 @@ let patrolTemplates = [];
 let activePatrolTemplate = null;
 let builderTemplate = null;
 let detailPatrol = null;
-const patrolStatusLabels = {open: 'Open', action_taken: 'In progress', resolved: 'Close'};
+const patrolStatusLabels = {open: 'Open', action_taken: 'In progress', resolved: 'Closed'};
 function patrolStatusMarkup(status) { return `<span id="patrolFollowupStatus" class="patrol-status patrol-status-${status}">${patrolStatusLabels[status] || 'Open'}</span>`; }
 
 function patrolThreadMarkup(patrol) {
-  return patrol.updates?.length ? patrol.updates.map(update => `<article class="patrol-reply ${update.user_id === currentUser.id ? 'patrol-reply-own' : ''}"><div class="patrol-reply-heading"><strong>${escapeHtml(update.author)}</strong><small>${escapeHtml(update.role === 'user' ? 'Inspector' : roleLabel(update.role))} · ${new Date(update.created_at * 1000).toLocaleString()}</small></div><p class="patrol-answer">${escapeHtml(update.message)}</p><small class="patrol-reply-status">${patrolStatusLabels[update.status]}</small>${update.attachments.length ? patrolPhotoMarkup(patrol.id, update.attachments, 'Follow-up / action photo') : ''}</article>`).join('') : '<p class="patrol-empty">No follow-ups yet.</p>';
+  return patrol.updates?.length ? patrol.updates.map(update => `<article class="patrol-reply ${update.user_id === currentUser.id ? 'patrol-reply-own' : ''}"><div class="patrol-reply-heading"><strong>${escapeHtml(update.author)}</strong><small>${escapeHtml(update.role === 'user' ? 'Inspector' : roleLabel(update.role))} · ${new Date(update.created_at * 1000).toLocaleString()}</small></div>${patrol.items?.length?`<p class="patrol-reply-item">${update.item_key?'For: '+escapeHtml(PatrolTracker.split((patrol.items.find(item=>item.key===update.item_key)||{label:update.item_key}).label).english):'For the whole patrol'}</p>`:''}<p class="patrol-answer">${escapeHtml(update.message)}</p><small class="patrol-reply-status">${patrolStatusLabels[update.status]}</small>${update.attachments.length ? patrolPhotoMarkup(patrol.id, update.attachments, 'Follow-up / action photo') : ''}</article>`).join('') : '<p class="patrol-empty">No follow-ups yet.</p>';
 }
 
 function patrolHighlightedMarkup(patrol){
@@ -190,12 +142,17 @@ function patrolHighlightedMarkup(patrol){
 function renderCompletedPatrol(patrol) {
   detailPatrol = patrol;
   const canResolve = ['admin','executive'].includes(currentUser.role);
-  renderPatrolContent(`<div class="page inner-page patrol-page">${patrolNavigation()}<a class="category-back" href="#/patrol-overview">${icon('arrow',16)} Back to daily reports</a><div class="page-heading"><h1>${new URLSearchParams(location.hash.split('?')[1]||'').get('followup')==='1'?`Follow up patrol #${patrol.id}`:escapeHtml(patrol.template?.title || 'Daily Safety Patrol Checklist')}</h1><p>${escapeHtml(patrol.inspector_name)} · ${new Date(patrol.created_at*1000).toLocaleString()} · Submitted by ${escapeHtml(patrol.submitted_by)}</p>${patrolStatusMarkup(patrol.followup_status)}</div><details class="patrol-card patrol-detail-collapse"><summary>Original findings</summary><p class="patrol-answer">${escapeHtml(patrol.remarks || 'No overall remarks. Open the checklist below for individual observations.')}</p>${patrolHighlightedMarkup(patrol)}${patrolPhotoMarkup(patrol.id,patrol.attachments)}<details class="patrol-checklist-details"><summary>View full checklist and item remarks · ${'★'.repeat(patrol.rating)}${'☆'.repeat(3-patrol.rating)}</summary>${patrol.template ? customPatrolQuestions(patrol.template,patrol.answers,patrol.attachments,patrol.id,patrol.item_remarks || {}) : patrolSections.map(([group,title,items]) => patrolGrid(group,title,items,patrol.answers,patrol.item_remarks || {})).join('')}</details></details><section class="patrol-card patrol-followup"><div class="patrol-followup-heading"><h2>Follow up this patrol</h2><small id="patrolThreadSync" role="status">Updates every 5 seconds</small></div><p class="patrol-followup-context">Patrol #${patrol.id} · ${new Date(patrol.created_at*1000).toLocaleDateString('en-MY',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kuala_Lumpur'})} · ${escapeHtml(patrol.inspector_name)}</p><p class="patrol-chart-note">Add your action or photo below. ${canResolve?'Verify the findings before closing.':'Choose In progress when ready for SHE review.'}</p><details class="patrol-detail-collapse"><summary>Update history</summary><div id="patrolThread" aria-live="polite">${patrolThreadMarkup(patrol)}</div></details><form id="patrolReplyForm" data-patrol-id="${patrol.id}" data-original-status="${patrol.followup_status}" class="patrol-reply-form"><div class="patrol-field"><label for="patrolReplyMessage">Your reply <small>(optional with photos)</small></label><textarea id="patrolReplyMessage" rows="3" maxlength="2000" placeholder="What action was taken? Ask a question or share an update…"></textarea></div><div class="patrol-field"><label for="patrolReplyPhotos">Add action photos <small>(optional)</small></label><input id="patrolReplyPhotos" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.heic" multiple /><small>Up to 10 photos per reply. Photos stay with this update.</small><div id="patrolReplyPreview" class="patrol-reply-preview"></div></div><fieldset class="patrol-reply-state"><legend>Update status</legend><div class="patrol-answer-buttons">${Object.entries(patrolStatusLabels).filter(([value])=>value!=='resolved'||canResolve||patrol.followup_status==='resolved').map(([value,label]) => `<label class="patrol-answer-button"><input type="radio" name="followup_status" value="${value}" ${value===patrol.followup_status ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div></fieldset><div id="patrolReplyError" class="form-error" hidden role="alert"></div><div class="patrol-reply-footer"><span id="patrolReplyProgress" role="status">Replies and photos are shared with everyone who can access this patrol.</span><button type="submit" class="primary-button">Send update</button></div></form></section></div>`);
+  renderPatrolContent(`<div class="page inner-page patrol-page">${patrolNavigation()}<a class="category-back" href="#/patrol-overview">${icon('arrow',16)} Back to daily reports</a><div class="page-heading"><h1>${new URLSearchParams(location.hash.split('?')[1]||'').get('followup')==='1'?`Follow up patrol #${patrol.id}`:escapeHtml(patrol.template?.title || 'Daily Safety Patrol Checklist')}</h1><p>${escapeHtml(patrol.inspector_name)} · ${new Date(patrol.created_at*1000).toLocaleString()} · Submitted by ${escapeHtml(patrol.submitted_by)}</p>${patrolStatusMarkup(patrol.followup_status)}</div><details class="patrol-card patrol-detail-collapse"><summary>Original findings</summary><p class="patrol-answer">${escapeHtml(patrol.remarks || 'No overall remarks. Open the checklist below for individual observations.')}</p>${patrolHighlightedMarkup(patrol)}${patrolPhotoMarkup(patrol.id,patrol.attachments)}<details class="patrol-checklist-details"><summary>View full checklist and item remarks · ${'★'.repeat(patrol.rating)}${'☆'.repeat(3-patrol.rating)}</summary>${patrol.template ? customPatrolQuestions(patrol.template,patrol.answers,patrol.attachments,patrol.id,patrol.item_remarks || {}) : patrolSections.map(([group,title,items]) => patrolGrid(group,title,items,patrol.answers,patrol.item_remarks || {})).join('')}</details></details>${patrol.items?.length?patrolItemFollowupMarkup(patrol,canResolve):`<section class="patrol-card patrol-followup"><div class="patrol-followup-heading"><h2>Follow up this patrol</h2><small id="patrolThreadSync" role="status">Updates every 5 seconds</small></div><p class="patrol-followup-context">Patrol #${patrol.id} · ${new Date(patrol.created_at*1000).toLocaleDateString('en-MY',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kuala_Lumpur'})} · ${escapeHtml(patrol.inspector_name)}</p><p class="patrol-chart-note">Add your action or photo below. ${canResolve?'Verify the findings before closing.':'Choose In progress when ready for SHE review.'}</p><details class="patrol-detail-collapse"><summary>Update history</summary><div id="patrolThread" aria-live="polite">${patrolThreadMarkup(patrol)}</div></details><form id="patrolReplyForm" data-patrol-id="${patrol.id}" data-original-status="${patrol.followup_status}" class="patrol-reply-form"><div class="patrol-field"><label for="patrolReplyMessage">Your reply <small>(optional with photos)</small></label><textarea id="patrolReplyMessage" rows="3" maxlength="2000" placeholder="What action was taken? Ask a question or share an update…"></textarea></div><div class="patrol-field"><label for="patrolReplyPhotos">Add action photos <small>(optional)</small></label><input id="patrolReplyPhotos" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.heic" multiple /><small>Up to 10 photos per reply. Photos stay with this update.</small><div id="patrolReplyPreview" class="patrol-reply-preview"></div></div><fieldset class="patrol-reply-state"><legend>Update status</legend><div class="patrol-answer-buttons">${Object.entries(patrolStatusLabels).filter(([value])=>value!=='resolved'||canResolve||patrol.followup_status==='resolved').map(([value,label]) => `<label class="patrol-answer-button"><input type="radio" name="followup_status" value="${value}" ${value===patrol.followup_status ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div></fieldset><div id="patrolReplyError" class="form-error" hidden role="alert"></div><div class="patrol-reply-footer"><span id="patrolReplyProgress" role="status">Replies and photos are shared with everyone who can access this patrol.</span><button type="submit" class="primary-button">Send update</button></div></form></section>`}</div>`);
   if(new URLSearchParams(location.hash.split('?')[1]||'').get('followup')==='1')requestAnimationFrame(()=>{
-    const form=document.getElementById('patrolReplyForm');form?.scrollIntoView({block:'start'});document.getElementById('patrolReplyMessage')?.focus({preventScroll:true});
+    const form=document.getElementById('patrolReplyForm')||content.querySelector('.patrol-item-followup');form?.scrollIntoView({block:'start'});document.getElementById('patrolReplyMessage')?.focus({preventScroll:true});
   });
   const followup=content.querySelector('.patrol-followup');
   if(followup)mountFindingWorkOrder(followup.parentElement,'patrol',patrol.id,followup);
+}
+
+function patrolItemFollowupMarkup(patrol,canResolve){
+  const progress=patrol.progress||{total:patrol.items.length,resolved:0};
+  return `<section class="patrol-card patrol-followup patrol-item-followup"><div class="patrol-followup-heading"><h2>Follow up each NOT OK item</h2><small>${progress.resolved} of ${progress.total} closed</small></div><p class="patrol-chart-note">Each item has its own fix, photos and status. ${canResolve?'Close an item once you have checked the fix.':'Mark an item In progress when it is ready for SHE to check.'}</p><div class="pt-list pt-list-inline">${PatrolTracker.rows(patrol.items,patrol)}</div><details class="patrol-detail-collapse"><summary>All updates on this patrol</summary><div id="patrolThread" aria-live="polite">${patrolThreadMarkup(patrol)}</div></details></section>`;
 }
 
 function patrolPhotoMarkup(id, files, label = '') {

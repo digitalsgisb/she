@@ -1,0 +1,82 @@
+/* Liquid glass, kept to surfaces that float over content: the mobile tab bar, the sticky
+   top bar, the follow-up panel's backdrop and header, and toasts. Content cards stay solid
+   so text and photos read cleanly. Browsers without backdrop-filter keep the solid look. */
+:root {
+  --glass-blur: blur(18px) saturate(175%);
+  --glass-edge: inset 0 1px 0 oklch(1 0 0 / .45), inset 0 -1px 0 oklch(1 0 0 / .08);
+  --glass-ease: var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+  --glass-dur: 420ms;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* Sticky top bar: frosted white, content scrolls softly underneath. */
+  .topbar {
+    background: oklch(0.99 0.005 140 / .72) !important;
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border-bottom-color: oklch(0.9 0.015 150 / .6) !important;
+  }
+
+  @media (max-width: 760px) {
+    /* Tab bar: tinted green glass with a lit top edge and a soft sheen. */
+    .mobile-tabbar {
+      background: linear-gradient(160deg, oklch(0.46 0.085 165 / .62), oklch(0.31 0.06 172 / .74)) !important;
+      -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+      border: 1px solid oklch(1 0 0 / .2) !important;
+      box-shadow: inset 0 1px 0 oklch(1 0 0 / .32), inset 0 -1px 0 oklch(1 0 0 / .06), 0 14px 34px oklch(0.27 0.045 177 / .32) !important;
+      overflow: hidden;
+    }
+    .mobile-tabbar::before {
+      content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+      background: radial-gradient(120% 90% at 18% -20%, oklch(1 0 0 / .22), transparent 55%);
+    }
+    .mobile-tabbar .ds-tab-box {
+      background: oklch(1 0 0 / .16) !important;
+      box-shadow: inset 0 1px 0 oklch(1 0 0 / .35), inset 0 0 0 1px oklch(1 0 0 / .1) !important;
+    }
+    .toast {
+      background: oklch(0.36 0.07 165 / .78) !important;
+      -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+      box-shadow: var(--glass-edge), 0 10px 30px oklch(0.3 0.05 160 / .3) !important;
+    }
+  }
+
+  /* Follow-up panel: frosted page behind it, glass header that stays while the panel scrolls. */
+  .pt-sheet::backdrop {
+    background: oklch(0.25 0.03 170 / .22);
+    -webkit-backdrop-filter: blur(6px) saturate(140%); backdrop-filter: blur(6px) saturate(140%);
+  }
+  .pt-sheet-head {
+    position: sticky; top: -18px; z-index: 2; margin: -18px -24px 10px; padding: 14px 24px;
+    background: oklch(1 0 0 / .7);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid oklch(0.9 0.015 150 / .55);
+  }
+  @media (max-width: 760px) {
+    .pt-sheet-head { top: -14px; margin: -14px -16px 10px; padding: 12px 16px; }
+  }
+}
+
+/* ---------- Collapsible tab bar (bottom-nav.js sets data-minimized) ---------- */
+@media (max-width: 760px) {
+  .mobile-tabbar {
+    transition: width var(--glass-dur) var(--glass-ease), height var(--glass-dur) var(--glass-ease),
+      padding var(--glass-dur) var(--glass-ease), border-radius var(--glass-dur) var(--glass-ease);
+  }
+  .mobile-tabbar[data-minimized] { width: 272px; height: 58px; padding: 4px; border-radius: 29px; }
+  .mobile-tabbar.committee-navigation[data-minimized] { width: 222px; }
+  .mobile-tabbar.pic-navigation[data-minimized] { width: 172px; }
+  .mobile-tab { transition: min-height var(--glass-dur) var(--glass-ease), gap var(--glass-dur) var(--glass-ease), border-radius var(--glass-dur) var(--glass-ease); }
+  .mobile-tab[data-minimized] { min-height: 48px; gap: 0; border-radius: 24px; }
+  .mobile-tabbar[data-minimized] .ds-tab-box { border-radius: 24px; }
+  .mobile-tab span {
+    display: block; max-height: 14px; overflow: hidden;
+    transition: max-height var(--glass-dur) var(--glass-ease), opacity .2s ease-out, filter .2s ease-out;
+  }
+  /* Labels fade into a 4px blur quickly, then fold on the bar's easing. */
+  .mobile-tab[data-minimized] span { max-height: 0; opacity: 0; filter: blur(4px); transition: max-height var(--glass-dur) var(--glass-ease), opacity .1s ease-in, filter .1s ease-in; }
+  .mobile-tab:active { transform: scale(.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-tabbar, .mobile-tab, .mobile-tab span { transition: none !important; }
+  .mobile-tab:active { transform: none; }
+}

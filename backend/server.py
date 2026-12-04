@@ -199,6 +199,7 @@ def init_db() -> None:
             ('patrols', 'entered_at', 'INTEGER'),
             ('patrol_attachments', 'question_id', "TEXT NOT NULL DEFAULT ''"),
             ('patrol_attachments', 'update_id', 'INTEGER REFERENCES patrol_updates(id)'),
+            ('patrol_updates', 'item_key', "TEXT NOT NULL DEFAULT ''"),
         ]:
             if column not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
@@ -494,6 +495,12 @@ class Handler(BaseHTTPRequestHandler):
                 if session:
                     self.patrol_summary(db, session[0])
             return
+        if path == '/api/patrols/findings':
+            with database() as db:
+                session = self.authorize(db)
+                if session:
+                    self.patrol_findings(db, session[0])
+            return
         if path in ('/api/patrols/statistics','/api/patrols/statistics/records'):
             with database() as db:
                 session = self.authorize(db)
@@ -514,6 +521,8 @@ class Handler(BaseHTTPRequestHandler):
         assets = {"/": WEB / "index.html", "/index.html": WEB / "index.html", "/styles.css": WEB / "styles.css", "/script.js": WEB / "script.js", "/patrol.js": WEB / "patrol.js", "/cmms-ui.js": WEB / "cmms-ui.js", "/favicon.svg": WEB / "favicon.svg", "/manifest.webmanifest": WEB / "manifest.webmanifest", "/sw.js": WEB / "sw.js"}
         assets.update({"/statistics-ui.js": WEB / "statistics-ui.js", "/statistics.css": WEB / "statistics.css"})
         assets["/finding-detail.js"] = WEB / "finding-detail.js"
+        assets.update({"/patrol-tracker.js": WEB / "patrol-tracker.js", "/patrol-tracker.css": WEB / "patrol-tracker.css"})
+        assets.update({"/glass.css": WEB / "glass.css", "/bottom-nav.js": WEB / "bottom-nav.js"})
         assets.update({"/design-system.css": WEB / "design-system.css", "/design-system.js": WEB / "design-system.js"})
         assets["/air-leak-ui.js"] = WEB / "air-leak-ui.js"
         assets['/module-home-ui.js'] = WEB / 'module-home-ui.js'
@@ -789,18 +798,30 @@ class Handler(BaseHTTPRequestHandler):
         if not row:
             self.error_json(404, 'Completed patrol not found.')
             return
-        message, status = data.get('message', ''), data.get('status', row['followup_status'])
+        default = db.execute('SELECT definition_json FROM patrol_default_template WHERE id=0').fetchone()
+        issues = patrol_cards.finding_items(row, json.loads(default['definition_json']) if default else {'questions': []})
+        states = patrol_cards.item_states(db, row, issues)
+        # item_key names one NOT OK item; empty means the update covers the whole patrol.
+        item_key = data.get('item_key', '')
+        if not isinstance(item_key, str) or (item_key and item_key not in states):
+            self.error_json(400, 'Choose a NOT OK item on this patrol.')
+            return
+        current = states[item_key]['status'] if item_key else patrol_cards.overall_status(states)
+        message, status = data.get('message', ''), data.get('status', current)
         if not isinstance(message, str) or not 1 <= len(message.strip()) <= 2000 or status not in ('open', 'action_taken', 'resolved'):
             self.error_json(400, 'Add a message of up to 2,000 characters and choose a valid status.')
             return
-        if status == 'resolved' and row['followup_status'] != 'resolved' and user['role'] not in ('executive', 'admin'):
-            self.error_json(403, 'An Executive or Admin must verify and resolve the patrol.')
+        if status == 'resolved' and current != 'resolved' and user['role'] not in ('executive', 'admin'):
+            self.error_json(403, 'An Executive or Admin must verify and close the finding.')
             return
-        if data.get('expected_status') != row['followup_status']:
-            self.error_json(409, 'The patrol status changed. Review the latest update and send again.')
+        if data.get('expected_status') != current:
+            self.error_json(409, 'This finding changed. Review the latest update and send again.')
             return
-        cursor = db.execute('INSERT INTO patrol_updates(patrol_id,user_id,message,status,created_at) VALUES(?,?,?,?,?)', (patrol_id, user['id'], message.strip(), status, int(time.time())))
-        db.execute('UPDATE patrols SET followup_status=? WHERE id=?', (status, patrol_id))
+        now = int(time.time())
+        cursor = db.execute('INSERT INTO patrol_updates(patrol_id,user_id,message,status,created_at,item_key) VALUES(?,?,?,?,?,?)', (patrol_id, user['id'], message.strip(), status, now, item_key))
+        for key in (states if not item_key else [item_key]):
+            states[key]['status'] = status
+        db.execute('UPDATE patrols SET followup_status=? WHERE id=?', (patrol_cards.overall_status(states), patrol_id))
         db.commit()
         self.send_json(201, {'id': cursor.lastrowid})
 
@@ -827,8 +848,13 @@ class Handler(BaseHTTPRequestHandler):
         attention=[]
         attention_total=0
         counts['open']=0
+        # Awaiting review counts NOT OK items waiting for SHE to verify, matching the tracker list.
+        awaiting_items,counted_items=0,False
         for row in db.execute("SELECT * FROM patrols WHERE completed=1 AND followup_status!='resolved'" + owner + ' ORDER BY created_at,id',params):
             item=patrol_cards.card(db,row,default_template,photo=False)
+            if item['progress']:
+                counted_items=True
+                awaiting_items+=item['progress']['action_taken']
             if not item['needs_attention']:
                 continue
             attention_total+=1
@@ -836,6 +862,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(attention)<50:
                 item['thumbnail_url']=patrol_cards.first_photo(db,row['id'])
                 attention.append(item)
+        if counted_items:
+            counts['awaiting_review']=awaiting_items
         overview_rows = recent + attention
         after_photos = {patrol_id: patrol_cards.latest_followup_photo(db, patrol_id)
                         for patrol_id in {item['id'] for item in overview_rows}}
@@ -844,6 +872,38 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, dict(scope='team' if team else 'mine', date=today.date().isoformat(), counts=counts, recent=recent,
                                  attention=attention,attention_total=attention_total,
                                  week=[dict(date=(today-timedelta(days=6-i)).date().isoformat(), count=days.get(i,0)) for i in range(7)]))
+
+    def patrol_findings(self, db: sqlite3.Connection, user: sqlite3.Row) -> None:
+        """NOT OK items for follow-up: ?start=&end= for a calendar range (with patrols per day),
+        or ?open=1 for every item not yet closed, across all dates."""
+        query = parse_qs(urlsplit(self.path).query)
+        conditions, args = ['completed=1'], []
+        if user['role'] not in ('admin', 'executive'):
+            conditions.append('user_id=?'); args.append(user['id'])
+        unresolved = query.get('open') == ['1']
+        if unresolved:
+            conditions.append("followup_status!='resolved'")
+        else:
+            try:
+                start, end = int(query['start'][0]), int(query['end'][0])
+                if not 0 <= start < end <= 4_102_444_800 or end - start > 45 * 86_400:
+                    raise ValueError
+            except (KeyError, ValueError, IndexError):
+                self.error_json(400, 'Choose a valid calendar month.')
+                return
+            conditions.append('created_at>=? AND created_at<?'); args.extend((start, end))
+        default = db.execute('SELECT definition_json FROM patrol_default_template WHERE id=0').fetchone()
+        default_template = json.loads(default['definition_json']) if default else {'questions': []}
+        malaysia = timezone(timedelta(hours=8))
+        items, days = [], {}
+        for row in db.execute('SELECT * FROM patrols WHERE ' + ' AND '.join(conditions) + ' ORDER BY created_at DESC,id DESC', args):
+            day = datetime.fromtimestamp(row['created_at'], malaysia).date().isoformat()
+            days[day] = days.get(day, 0) + 1
+            rows = patrol_cards.findings(db, row, default_template)
+            items.extend(item for item in rows if not unresolved or item['status'] != 'resolved')
+            if len(items) >= 500:
+                break
+        self.send_json(200, {'findings': items[:500], 'patrols_by_day': {} if unresolved else days})
 
     def patrol_get(self, db: sqlite3.Connection, path: str, user: sqlite3.Row) -> None:
         if path == "/api/patrols":
@@ -896,7 +956,7 @@ class Handler(BaseHTTPRequestHandler):
                                 'title': template['title'] if template else 'Daily Safety Patrol Checklist',
                                 'remarks': row['remarks'],
                                 'followup_status': row['followup_status'],
-                                'update_count':card['update_count'],'thumbnail_url':card['thumbnail_url'],'issues':card['issues'],'needs_attention':card['needs_attention'],
+                                'update_count':card['update_count'],'progress':card['progress'],'thumbnail_url':card['thumbnail_url'],'issues':card['issues'],'needs_attention':card['needs_attention'],
                                 'attachments': [dict(a) for a in db.execute('SELECT id,filename,mime_type,size,question_id FROM patrol_attachments WHERE patrol_id=? AND update_id IS NULL ORDER BY created_at,id', (row['id'],))],
                                 'after_photos': [dict(a) for a in db.execute("SELECT id,filename,mime_type,size FROM patrol_attachments WHERE patrol_id=? AND update_id IS NOT NULL AND mime_type IN ('image/jpeg','image/png','image/gif','image/webp') ORDER BY created_at,id", (row['id'],))]})
             self.send_json(200, {"patrols": patrols,"next_cursor":next_cursor})
@@ -933,7 +993,12 @@ class Handler(BaseHTTPRequestHandler):
             updates.append({**dict(update), 'attachments': [dict(a) for a in db.execute('SELECT id,filename,mime_type,size FROM patrol_attachments WHERE patrol_id=? AND update_id=? ORDER BY created_at,id', (patrol_id, update['id']))]})
         default=db.execute('SELECT definition_json FROM patrol_default_template WHERE id=0').fetchone()
         issues=patrol_cards.finding_items(row,json.loads(default['definition_json']) if default else {'questions':[]})
-        self.send_json(200, {"patrol": {"id": row["id"], "inspector_name": row["inspector_name"],
+        states=patrol_cards.item_states(db,row,issues)
+        items=[]
+        for issue in issues:
+            before,after=patrol_cards.item_photos(db,patrol_id,issue['key'])
+            items.append({**issue,'status':states[issue['key']]['status'],'update_count':states[issue['key']]['updates'],'before':before,'after':after})
+        self.send_json(200, {"patrol": {'items':items,'progress':patrol_cards.progress(states) if issues else None,"id": row["id"], "inspector_name": row["inspector_name"],
                                       "answers": json.loads(row["answers_json"]), "rating": row["rating"],
                                       'item_remarks': json.loads(row['item_remarks_json']),
                                       "remarks": row["remarks"], "created_at": row["created_at"],

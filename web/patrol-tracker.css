@@ -10,21 +10,26 @@
   --pt-line: oklch(0.925 0.016 150);
   --pt-surface: oklch(1 0 0);
   --pt-sunk: oklch(0.975 0.008 150);
+  --pt-ease: cubic-bezier(.65, 0, .35, 1);
 }
 
 .patrol-tracking-intro { margin: -6px 0 16px; font-size: 13px; color: var(--pt-muted); max-width: 62ch; }
 .pt { display: grid; grid-template-columns: minmax(300px, 372px) minmax(0, 1fr); gap: 22px; align-items: start; }
 
 /* ---------- Calendar ---------- */
-.pt-cal { position: sticky; top: 16px; background: var(--pt-surface); border: 1px solid var(--pt-line); border-radius: 16px; padding: 16px 14px 14px; }
+/* Sticks just below the sticky top bar (76px plus any notch inset) while the list scrolls. */
+.pt-cal { position: sticky; top: calc(76px + var(--sa-top, 0px) + 16px); background: var(--pt-surface); border: 1px solid var(--pt-line); border-radius: 16px; padding: 16px 14px 14px; }
 .pt-cal-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 12px; }
 .pt-cal-head h3 { margin: 0; font: 800 16px/1.2 Manrope, Arial, sans-serif; letter-spacing: -.02em; color: var(--pt-ink); }
 .pt-cal-head button { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--pt-line); border-radius: 9px; background: var(--pt-surface); color: var(--pt-ink); cursor: pointer; }
 .pt-cal-head button:first-child svg { transform: rotate(180deg); }
 .pt-cal-head button:disabled { opacity: .35; cursor: default; }
-.pt-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pt-cal-weekdays, .pt-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pt-cal-viewport { overflow: clip; overflow-clip-margin: 6px; }
+.pt-cal-head h3 { will-change: transform; }
 .pt-weekday { text-align: center; font-size: 11px; font-weight: 700; color: var(--pt-muted); text-decoration: none; padding-bottom: 4px; }
-.pt-day { position: relative; aspect-ratio: 1 / 1.08; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 5px 4px 5px 6px; border: 1px solid transparent; border-radius: 9px; background: var(--pt-sunk); color: var(--pt-ink); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--dur-fast, .14s), background var(--dur-fast, .14s); }
+.pt-day { position: relative; aspect-ratio: 1 / 1.08; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 5px 4px 5px 6px; border: 1px solid transparent; border-radius: 9px; background: var(--pt-sunk); color: var(--pt-ink); font: inherit; text-align: left; cursor: pointer; transition: border-color .3s var(--pt-ease), background-color .3s var(--pt-ease), box-shadow .3s var(--pt-ease), transform .2s var(--pt-ease); }
+.pt-day:active:not(:disabled) { transform: scale(.95); }
 .pt-day:hover:not(:disabled) { border-color: oklch(0.84 0.04 155); }
 .pt-day-blank { background: none; cursor: default; }
 .pt-day.is-future { background: none; color: oklch(0.8 0.02 160); cursor: default; }
@@ -34,7 +39,10 @@
 .pt-day.is-today .pt-day-num { display: inline-grid; place-items: center; width: 20px; height: 20px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--pt-ink); color: white; }
 /* One tally mark per NOT OK item, coloured by its status */
 .pt-ticks { display: flex; flex-wrap: wrap; gap: 2px; align-items: flex-end; }
-.pt-ticks i, .pt-legend i { display: block; width: 4px; height: 11px; border-radius: 2px; background: var(--pt-open); }
+.pt-ticks i, .pt-legend i { display: block; width: 4px; height: 11px; border-radius: 2px; background: var(--pt-open); transition: background-color .45s var(--pt-ease); }
+/* New month: each mark grows up from the baseline, one after another. */
+.pt-cal-grid.is-growing .pt-ticks i { animation: pt-grow .5s var(--pt-ease) both; animation-delay: calc(var(--i, 0) * 35ms + 80ms); transform-origin: bottom; }
+@keyframes pt-grow { from { transform: scaleY(0); opacity: 0; } }
 .pt-ticks b { font-size: 9px; line-height: 11px; color: var(--pt-muted); }
 .pt-ticks .is-action_taken, .pt-legend .is-action_taken { background: var(--pt-progress); }
 .pt-ticks .is-resolved, .pt-legend .is-resolved { background: var(--pt-closed); }
@@ -54,7 +62,7 @@
 .pt-group > header h4 { margin: 0; font-size: 13.5px; font-weight: 800; color: var(--pt-ink); }
 .pt-group > header a { color: oklch(0.47 0.09 158); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .pt-group-progress { margin-left: auto; font-weight: 700; }
-.pt-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; padding: 14px 16px; margin-bottom: 8px; background: var(--pt-surface); border: 1px solid var(--pt-line); border-radius: 12px; }
+.pt-item { transition: background-color .45s var(--pt-ease), border-color .45s var(--pt-ease); overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; padding: 14px 16px; margin-bottom: 8px; background: var(--pt-surface); border: 1px solid var(--pt-line); border-radius: 12px; }
 /* The whole card takes its status colour: a soft wash with a border in the same hue. */
 .pt-item.is-open { background: oklch(0.975 0.03 84); border-color: oklch(0.88 0.07 80); }
 .pt-item.is-action_taken { background: oklch(0.972 0.018 256); border-color: oklch(0.87 0.045 256); }
@@ -107,6 +115,9 @@
 .pt-sheet-history li::before { content: ''; position: absolute; left: -7px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--pt-open); border: 2px solid var(--pt-surface); }
 .pt-sheet-history li.is-action_taken::before { background: var(--pt-progress); }
 .pt-sheet-history li.is-resolved::before { background: var(--pt-closed); }
+.pt-sheet-history li.is-pending { opacity: .7; }
+.pt-sheet-history li.is-pending::before { animation: pt-pulse 1.2s var(--pt-ease) infinite alternate; }
+@keyframes pt-pulse { to { opacity: .35; } }
 .pt-sheet-history li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pt-sheet-history li .patrol-status { margin: 0; padding: 3px 9px; font-size: 11px; }
 .pt-sheet-history small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--pt-muted); }
@@ -150,4 +161,4 @@
   .pt-list-head { flex-direction: column; }
 }
 @keyframes pt-rise { from { transform: translateY(40px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .pt-sheet[open] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pt-sheet[open], .pt-cal-grid.is-growing .pt-ticks i { animation: none; } .pt-day, .pt-item, .pt-ticks i { transition: none; } }

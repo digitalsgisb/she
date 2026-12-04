@@ -523,7 +523,8 @@ class Handler(BaseHTTPRequestHandler):
         assets = {"/": WEB / "index.html", "/index.html": WEB / "index.html", "/styles.css": WEB / "styles.css", "/script.js": WEB / "script.js", "/patrol.js": WEB / "patrol.js", "/cmms-ui.js": WEB / "cmms-ui.js", "/favicon.svg": WEB / "favicon.svg", "/manifest.webmanifest": WEB / "manifest.webmanifest", "/sw.js": WEB / "sw.js"}
         assets.update({"/statistics-ui.js": WEB / "statistics-ui.js", "/statistics.css": WEB / "statistics.css"})
         assets["/finding-detail.js"] = WEB / "finding-detail.js"
-        assets.update({"/patrol-tracker.js": WEB / "patrol-tracker.js", "/patrol-tracker.css": WEB / "patrol-tracker.css"})
+        assets.update({"/patrol-tracker.js": WEB / "patrol-tracker.js", "/patrol-tracker.css": WEB / "patrol-tracker.css",
+                       "/redtag-tracker.js": WEB / "redtag-tracker.js", "/redtag-tracker.css": WEB / "redtag-tracker.css"})
         assets.update({"/glass.css": WEB / "glass.css", "/bottom-nav.js": WEB / "bottom-nav.js"})
         assets.update({"/design-system.css": WEB / "design-system.css", "/design-system.js": WEB / "design-system.js"})
         assets["/air-leak-ui.js"] = WEB / "air-leak-ui.js"

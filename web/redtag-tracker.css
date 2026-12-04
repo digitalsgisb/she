@@ -1,0 +1,63 @@
+/* Red Tag overview. Calendar, ticks, card tints and list come from patrol-tracker.css;
+   this file adds the print bar, the red tag card details and the AppSheet import stamp.
+   The stamp uses ink violet so it never reads as a status colour (amber/blue/green). */
+:root {
+  --rt-stamp: oklch(0.47 0.12 300);
+  --rt-stamp-wash: oklch(0.975 0.018 300);
+}
+
+.rt-overview { margin-top: 8px; }
+
+/* Print bar: always above the overview, so printing is one click from the Red Tag home. */
+.rt-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin: 0 0 18px; padding: 10px 12px;
+  background: var(--pt-sunk); border: 1px solid var(--pt-line); border-radius: 14px;
+}
+.rt-tools a { text-decoration: none; display: inline-flex; align-items: center; gap: 7px; }
+.rt-print-date { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; color: var(--pt-ink); }
+.rt-print-date input {
+  padding: 9px 10px; border: 1px solid var(--pt-line); border-radius: 9px;
+  background: var(--pt-surface); color: var(--pt-ink); font: inherit; font-weight: 600;
+}
+.rt-tools-end { margin-left: auto; display: flex; gap: 10px; }
+
+/* Card details */
+.rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
+.rt-id { font-size: 13px; font-weight: 800; letter-spacing: .01em; font-variant-numeric: tabular-nums; color: var(--pt-ink); margin-right: 2px; }
+.rt-chip {
+  font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  color: var(--pt-ink); background: oklch(1 0 0 / .75); box-shadow: inset 0 0 0 1px var(--pt-line);
+}
+.rt-hazard { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
+.rt-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; }
+.rt-meta div { display: flex; gap: 6px; min-width: 0; }
+.rt-meta dt { font-size: 12px; font-weight: 700; color: var(--pt-muted); }
+.rt-meta dd { margin: 0; font-size: 12.5px; color: var(--pt-ink); overflow-wrap: anywhere; }
+.rt-head-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+.rt-head-actions a { text-decoration: none; }
+
+/* AppSheet import stamp: a dashed rubber-stamp mark, set slightly off-square. */
+.rt-stamp {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  padding: 1px 7px 1px 5px; border: 1.5px dashed currentColor; border-radius: 6px;
+  font-size: 11.5px; font-weight: 800; line-height: 1.5; color: var(--rt-stamp);
+  background: var(--rt-stamp-wash); transform: rotate(-1.5deg);
+}
+.rt-source {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 10px 12px;
+  background: var(--rt-stamp-wash); border-radius: 12px; font-size: 13px; line-height: 1.45; color: var(--pt-ink);
+}
+.rt-source .rt-stamp { margin-top: 1px; }
+.she-record-table .rt-stamp { margin: 4px 0 0; width: max-content; }
+
+@media (max-width: 1023px) { .rt-desktop-only { display: none !important; } }
+@media (max-width: 760px) {
+  /* Phones: the follow-up list only. */
+  .rt .pt-cal { display: none; }
+  .rt-tools { gap: 8px; }
+  .rt-print-date { width: 100%; justify-content: space-between; }
+  .rt-tools > a { flex: 1; justify-content: center; min-height: 44px; }
+  .rt-head-actions { width: 100%; }
+  .rt-head-actions > * { flex: 1; text-align: center; }
+}

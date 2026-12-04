@@ -194,6 +194,27 @@ class ImportTests(unittest.TestCase):
         report = self.sync([row(Status='Close')])
         self.assertEqual((report['created'], report['deleted_in_she']), (0, 1))
 
+    def test_overview_month_range_marks_imported_tags_and_prints_one(self):
+        self.setup_accounts()
+        mine = self.create()  # SHE-created, dated in October
+        self.sync([row(), row(**{'Record Key': 'bb000002', 'Red Tag ID': 'RT2607-003', 'Date Open': '7/20/2026'})])
+        status, month, _ = self.request('/api/red-tags?start=2026-07-01&end=2026-07-31', cookie=self.admin)
+        self.assertEqual(status, 200, month)
+        self.assertEqual([(f['red_tag_id'], f['finding_date'], f['imported']) for f in month['findings']],
+                         [('RT2607-002', '2026-07-07', True), ('RT2607-003', '2026-07-20', True)])
+        self.assertTrue(month['findings'][0]['imported_at'])
+        detail = self.request('/api/red-tags/%d' % month['findings'][0]['id'], cookie=self.admin)[1]['finding']
+        self.assertEqual((detail['imported'], detail['source']['record_key']), (True, 'aa8d8237'))
+        own = self.request('/api/red-tags/%d' % mine['id'], cookie=self.admin)[1]['finding']
+        self.assertEqual((own['imported'], own['source']), (False, None))
+        self.assertFalse([f for f in self.request('/api/red-tags?view=active', cookie=self.admin)[1]['findings'] if f['id'] == mine['id']][0]['imported'])
+        self.assertEqual(self.request('/api/red-tags?start=2026-07-01&end=2026-09-30', cookie=self.admin)[0], 400)
+        self.assertEqual(self.request('/api/red-tags?start=2026-07-31&end=2026-07-01', cookie=self.admin)[0], 400)
+        page = self.raw('/api/red-tags/print?id=%d' % month['findings'][1]['id']).decode()
+        self.assertIn('RT2607-003', page)
+        self.assertNotIn('RT2607-002', page)
+        self.assertIn('Safety genba findings · 2026-07-20', page)
+
     def test_missing_columns_are_rejected(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

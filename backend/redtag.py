@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 import time
 from datetime import date, datetime, timezone, timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -79,6 +80,26 @@ def latest_action_photo(db, finding_id):
     return f"/api/red-tags/{finding_id}/updates/{update['id']}/photo" if update else ''
 
 
+def imported(db, ids):
+    """AppSheet import links by finding id: {id: {'record_key', 'synced_at'}}. Empty before the import ever ran."""
+    ids = [int(i) for i in ids]
+    found = {}
+    try:
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            for row in db.execute(f"SELECT finding_id,record_key,MAX(synced_at) AS synced_at FROM redtag_appsheet_links WHERE finding_id IN ({','.join('?' * len(chunk))}) GROUP BY finding_id", chunk):
+                found[row['finding_id']] = dict(record_key=row['record_key'], synced_at=row['synced_at'])
+    except sqlite3.OperationalError:
+        return {}
+    return found
+
+
+def listed(db, rows):
+    source = imported(db, [r['id'] for r in rows])
+    return [dict(finding(r), after_url=latest_action_photo(db, r['id']), imported=r['id'] in source,
+                 imported_at=source.get(r['id'], {}).get('synced_at')) for r in rows]
+
+
 def send_bytes(h, content, mime, filename=None):
     h.send_response(200)
     h.send_header('Content-Type', mime)
@@ -119,7 +140,8 @@ def get(h, db, path, user):
             elif match[2]:
                 send_bytes(h, row['photo'], row['photo_mime'])
             else:
-                h.send_json(200, dict(finding=finding(row), updates=[dict(r) for r in db.execute(
+                source = imported(db, [row['id']]).get(row['id'])
+                h.send_json(200, dict(finding=dict(finding(row), imported=bool(source), source=source), updates=[dict(r) for r in db.execute(
                     'SELECT id,finding_id,actor,status,note,created_at,(after_photo IS NOT NULL) AS has_after_photo FROM redtag_updates WHERE finding_id=? ORDER BY id', (row['id'],))]))
             return
         if path not in ('/api/red-tags', '/api/red-tags/print', '/api/red-tags/export'):
@@ -129,6 +151,17 @@ def get(h, db, path, user):
         day = date_key(query.get('date', [datetime.now(TZ).date().isoformat()])[0])
         if query.get('inbox') == ['1'] and path == '/api/red-tags':
             rows = db.execute("SELECT * FROM redtag_findings WHERE assigned_user_id=? ORDER BY CASE WHEN status IN ('Resolved','Closed') THEN 1 ELSE 0 END, finding_date DESC,id DESC LIMIT 500", (user['id'],)).fetchall()
+        elif path == '/api/red-tags/print' and 'id' in query:
+            # One tag, from its detail panel.
+            if not re.fullmatch(r'\d{1,12}', query['id'][0]): raise ValueError('Choose a valid red tag.')
+            rows = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(query['id'][0]),)).fetchall()
+            if rows: day = rows[0]['finding_date']
+        elif path == '/api/red-tags' and 'start' in query:
+            # Calendar month: findings dated start..end inclusive, at most 45 days.
+            start, end = date_key(query['start'][0]), date_key(query.get('end', [''])[0])
+            if not 0 <= (date.fromisoformat(end) - date.fromisoformat(start)).days <= 45:
+                raise ValueError('Choose a date range of up to 45 days.')
+            rows = db.execute('SELECT * FROM redtag_findings WHERE finding_date BETWEEN ? AND ? ORDER BY finding_date,id LIMIT 1000', (start, end)).fetchall()
         elif path == '/api/red-tags' and query.get('view', [''])[0] in ('active', 'history'):
             condition = "IN" if query['view'][0] == 'history' else "NOT IN"
             rows = db.execute(f"SELECT * FROM redtag_findings WHERE status {condition} ('Resolved','Closed') ORDER BY finding_date DESC,id DESC LIMIT 500").fetchall()
@@ -152,7 +185,7 @@ def get(h, db, path, user):
                 writer.writerow(["'" + str(v) if str(v).lstrip().startswith(('=', '+', '-', '@')) else v for v in values])
             send_bytes(h, ('\ufeff' + output.getvalue()).encode('utf-8'), 'text/csv; charset=utf-8', 'genba-' + day + '.csv')
         else:
-            h.send_json(200, dict(date=day, findings=[dict(finding(r), after_url=latest_action_photo(db, r['id'])) for r in rows]))
+            h.send_json(200, dict(date=day, findings=listed(db, rows)))
     except ValueError as error:
         h.error_json(400, str(error))
 

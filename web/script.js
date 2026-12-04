@@ -360,7 +360,9 @@ function renderStatsDashboard(key) {
     'environment-dashboard':{kind:'environment',detail:'Monitor reporting topics, locations, activity, and work-order follow-up.',link:'reporting-inbox',action:'Open SHE reporting inbox'}
   }[key];
   const area=config.kind==='environment'?'environment':'safety';
-  content.innerHTML='<div class="page inner-page focused-dashboard-page">'+dashboardHeader(area,area==='safety'?'Safety Dashboard':'Environment Dashboard','',key)+'<section id="focusStatistics"></section></div>';
+  const board=config.kind==='red-tag'&&typeof RedTagMonthly!=='undefined';
+  content.innerHTML='<div class="page inner-page focused-dashboard-page">'+dashboardHeader(area,area==='safety'?'Safety Dashboard':'Environment Dashboard','',key)+(board?'<section id="ssfmBoard" aria-label="SSFM Finding Status"></section>':'')+'<section id="focusStatistics"></section></div>';
+  if(board)RedTagMonthly.mount(document.getElementById('ssfmBoard'),{embedded:true});
   SHEStats.mount(document.getElementById('focusStatistics'),config.kind);
   const controls=content.querySelector('.she-stat-controls');content.querySelector('[data-dashboard-controls]').append(controls);
   bindDashboardHeader();

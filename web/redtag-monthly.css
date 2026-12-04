@@ -1,6 +1,6 @@
 /* SSFM Finding Status board. Keeps the template's meaning (yellow = open, green = closed,
    the gemba table underneath) in a calmer, board-ready finish. Red appears only for "past due". */
-.ssfm-page {
+.ssfm-board {
   --ssfm-open: #f2c200; --ssfm-open-edge: #9a7a00; --ssfm-open-wash: #fff6cc;
   --ssfm-close: #14a04f; --ssfm-close-edge: #0b6b35; --ssfm-close-wash: #e3f5ea;
   --ssfm-late: #c62828; --ssfm-late-wash: #fdecec;
@@ -9,7 +9,7 @@
 }
 .ssfm-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
 .ssfm-month { display: flex; align-items: center; gap: 6px; margin-right: auto; }
-.ssfm-month h1 { margin: 0; min-width: 10ch; text-align: center; font: 800 26px/1.15 Manrope, Arial, sans-serif; letter-spacing: -.03em; color: var(--ssfm-ink); }
+.ssfm-month h1, .ssfm-month h2 { margin: 0; min-width: 10ch; text-align: center; font: 800 26px/1.15 Manrope, Arial, sans-serif; letter-spacing: -.03em; color: var(--ssfm-ink); }
 .ssfm-step {
   width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; cursor: pointer;
   border: 1px solid var(--ssfm-line); background: var(--ssfm-paper); color: var(--ssfm-ink);
@@ -68,7 +68,8 @@
 .ssfm-bar { stroke-width: 1.5; transform-box: fill-box; transform-origin: 50% 100%; transition: opacity .35s var(--ssfm-ease), filter .35s var(--ssfm-ease); }
 .ssfm-bar.is-open { fill: var(--ssfm-open); stroke: var(--ssfm-open-edge); }
 .ssfm-bar.is-close { fill: var(--ssfm-close); stroke: var(--ssfm-close-edge); }
-.ssfm-hit { fill: transparent; transition: fill .3s var(--ssfm-ease); outline: none; }
+.ssfm-hit { fill: transparent; transition: fill .3s var(--ssfm-ease), stroke .3s var(--ssfm-ease); outline: none; cursor: pointer; stroke: transparent; stroke-width: 1.5; }
+.ssfm-col.is-picked .ssfm-hit { fill: #eaf3ee; stroke: #9fd5b6; }
 .ssfm-late-dot { fill: var(--ssfm-late); }
 .ssfm-col.is-late .ssfm-cat { fill: var(--ssfm-late); }
 /* Linked highlight: the hovered section stays at full strength, the rest step back. */
@@ -103,6 +104,7 @@
 .ssfm-tip li { display: flex; justify-content: space-between; gap: 8px; }
 .ssfm-tip li span:last-child { color: var(--ssfm-muted); font-variant-numeric: tabular-nums; }
 .ssfm-tip li span.is-late { color: var(--ssfm-late); font-weight: 700; }
+.ssfm-tip footer { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--ssfm-line); font-size: 12px; font-weight: 700; color: var(--ssfm-close-edge); }
 
 /* Table: the template's rows, finished cleanly. */
 .ssfm-table-wrap { margin-top: 14px; overflow-x: auto; border: 1px solid var(--ssfm-line); border-radius: 14px; }
@@ -137,16 +139,62 @@
 .ssfm-table .ssfm-row-open td.is-hot { background: var(--ssfm-open-wash); }
 .ssfm-table .ssfm-row-close td.is-hot { background: var(--ssfm-close-wash); }
 
+/* Selected section, linked in the table. */
+.ssfm-table td[data-col] { cursor: pointer; }
+.ssfm-table td.is-picked { box-shadow: inset 0 3px 0 -1px #14a04f; }
+.ssfm-table .ssfm-row-open td.is-picked, .ssfm-table .ssfm-row-close td.is-picked { box-shadow: none; }
+
+/* The red tags behind a section. Opens under the table with an eased height change. */
+.ssfm-tags { overflow: hidden; }
+.ssfm-tags.is-open { margin-top: 16px; }
+.ssfm-tags.is-open + .ssfm-tags-hint { display: none; }
+.ssfm-tags-hint { margin: 12px 2px 0; font-size: 12.5px; color: var(--ssfm-muted); }
+.ssfm-tags-inner { border: 1px solid var(--ssfm-line); border-radius: 14px; background: var(--ssfm-sunk); padding: 16px 18px 18px; }
+.ssfm-tags-inner > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ssfm-tags-inner h3 { margin: 0; font: 800 17px/1.2 Manrope, Arial, sans-serif; color: var(--ssfm-ink); letter-spacing: -.01em; }
+.ssfm-tags-inner header p { margin: 3px 0 0; font-size: 12.5px; color: var(--ssfm-muted); }
+.ssfm-tags-close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--ssfm-line); border-radius: 50%; background: var(--ssfm-paper); color: var(--ssfm-muted); cursor: pointer; transition: background-color .25s var(--ssfm-ease), color .25s var(--ssfm-ease), transform .3s var(--ssfm-ease); }
+.ssfm-tags-close:hover { color: var(--ssfm-ink); transform: rotate(90deg); }
+.ssfm-tags-close:focus-visible, .ssfm-tag:focus-visible { outline: 3px solid #9fd5b6; outline-offset: 2px; }
+.ssfm-tag-group + .ssfm-tag-group { margin-top: 14px; }
+.ssfm-tag-group h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px 2px; font-size: 12.5px; font-weight: 700; color: var(--ssfm-muted); }
+.ssfm-tag-group h4 span { min-width: 22px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; text-align: center; color: var(--ssfm-ink); }
+.ssfm-tag-group.is-open h4 span { background: var(--ssfm-open-wash); box-shadow: inset 0 0 0 1px #f1d76a; }
+.ssfm-tag-group.is-close h4 span { background: var(--ssfm-close-wash); box-shadow: inset 0 0 0 1px #a8dcbd; }
+.ssfm-tag-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ssfm-tag { width: 100%; display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto auto 16px; align-items: center; gap: 14px; padding: 10px 12px 10px 14px; border: 1px solid var(--ssfm-line); border-radius: 10px; background: var(--ssfm-paper); font: inherit; text-align: left; color: var(--ssfm-ink); cursor: pointer; transition: border-color .28s var(--ssfm-ease), box-shadow .28s var(--ssfm-ease), transform .28s var(--ssfm-ease); }
+.ssfm-tag:hover { border-color: #b9d9c6; box-shadow: 0 6px 18px -10px rgba(16, 70, 45, .35); transform: translateY(-1px); }
+.ssfm-tag-id { font-weight: 800; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ssfm-tag-hazard { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13.5px; }
+.ssfm-tag-meta { font-size: 12.5px; color: var(--ssfm-muted); white-space: nowrap; }
+.ssfm-tag-status { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.ssfm-tag-status.is-open { background: var(--ssfm-open-wash); color: #6b5500; }
+.ssfm-tag-status.is-progress { background: #e8eefc; color: #2b4a9a; }
+.ssfm-tag-status.is-close { background: var(--ssfm-close-wash); color: var(--ssfm-close-edge); }
+.ssfm-tag-go { width: 16px; height: 16px; fill: none; stroke: var(--ssfm-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .28s var(--ssfm-ease), stroke .28s var(--ssfm-ease); }
+.ssfm-tag:hover .ssfm-tag-go { transform: translateX(3px); stroke: var(--ssfm-close-edge); }
+.ssfm-tags-empty { margin: 0; font-size: 13.5px; color: var(--ssfm-muted); }
+.ssfm-sheet:fullscreen .ssfm-tags-inner { max-height: 40vh; overflow: auto; }
+
+@media (max-width: 760px) {
+  .ssfm-tag { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .ssfm-tag-hazard, .ssfm-tag-meta { grid-column: 1 / -1; }
+  .ssfm-tag-status { grid-row: 1; grid-column: 2; }
+  .ssfm-tag-go { display: none; }
+  .ssfm-tags-inner { padding: 14px 12px; }
+}
 @media (max-width: 760px) {
   .ssfm-sheet { padding: 16px 14px; border-radius: 16px; }
   .ssfm-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ssfm-month h1 { font-size: 21px; }
+  .ssfm-month h1, .ssfm-month h2 { font-size: 21px; }
   .ssfm-present { width: 100%; }
   .ssfm-chart-box { overflow-x: auto; }
   .ssfm-chart { min-width: 640px; }
   .ssfm-tip { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ssfm-meter i, .ssfm-tip, .ssfm-bar, .ssfm-value, .ssfm-cat, .ssfm-hit, .ssfm-step, .ssfm-table th, .ssfm-table td { transition: none; }
+  .ssfm-meter i, .ssfm-tip, .ssfm-bar, .ssfm-value, .ssfm-cat, .ssfm-hit, .ssfm-step, .ssfm-table th, .ssfm-table td, .ssfm-tag, .ssfm-tag-go, .ssfm-tags-close { transition: none; }
 }
-@media print { .ssfm-toolbar, .ssfm-note { display: none; } .ssfm-sheet { box-shadow: none; } }
+@media print { .ssfm-toolbar, .ssfm-note, .ssfm-tags-hint { display: none; } .ssfm-sheet { box-shadow: none; } }
+/* On the Red Tag dashboard the board leads, above the statistics. */
+.ssfm-board.is-embedded { margin-bottom: 28px; }

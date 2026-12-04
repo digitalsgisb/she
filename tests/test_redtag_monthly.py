@@ -30,6 +30,10 @@ class MonthlyBoardTests(unittest.TestCase):
         self.assertEqual((columns['FG']['open'], columns['FG']['close'], columns['FG']['dates']), (1, 1, ['2026-10-13']))
         self.assertEqual((columns['FC']['open'], columns['FC']['dates']), (1, ['2026-10-20']))
         self.assertEqual((columns['MACRO']['open'], columns['MACRO']['dates']), (0, []))
+        # Each column lists the red tags it counts, so the board can open them.
+        self.assertEqual([(t['id'], t['status']) for t in columns['FG']['tags']], [(ids[0], 'Closed'), (ids[3], 'Open')])
+        self.assertEqual({'id', 'red_tag_id', 'finding_date', 'status', 'pic', 'rank', 'hazard'}, set(columns['FC']['tags'][0]))
+        self.assertEqual(columns['MACRO']['tags'], [])
         self.assertEqual((board['open'], board['close']), (2, 1))
         november = self.request('/api/red-tags/monthly?month=2026-11', cookie=self.admin)[1]
         self.assertEqual(november['columns'][-1]['label'], 'Paint Shop')  # sections outside the template get their own column

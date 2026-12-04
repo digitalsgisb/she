@@ -7,7 +7,7 @@ const RedTagMonthly = (() => {
   const DUE_DAYS = 28;
   const EASE = 'cubic-bezier(.65, 0, .35, 1)';
   const esc = value => escapeHtml(String(value ?? ''));
-  const state = {month: null, timer: 0, data: null, direction: 0};
+  const state = {month: null, timer: 0, data: null, direction: 0, picked: -1};
   const moving = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const today = () => new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
   const thisMonth = () => today().slice(0, 7);
@@ -47,7 +47,7 @@ const RedTagMonthly = (() => {
       const x0 = left + band * i, mid = x0 + band / 2, xo = mid - gap / 2 - bar, xc = mid + gap / 2;
       const one = (x, v, kind) => `<rect x="${x}" y="${y(v)}" width="${bar}" height="${Math.max(0, plotBottom - y(v))}" rx="3" class="ssfm-bar is-${kind}" data-i="${i}"/><text x="${x + bar / 2}" y="${y(v) - 8}" class="ssfm-value${v ? '' : ' is-zero'}" text-anchor="middle" data-i="${i}">${v}</text>`;
       return `<g class="ssfm-col${overdue(c) ? ' is-late' : ''}" data-col="${i}">
-        <rect class="ssfm-hit" x="${x0 + 2}" y="${plotTop - 8}" width="${band - 4}" height="${plotBottom - plotTop + 40}" rx="8" tabindex="0" role="img" aria-label="${esc(c.label)}: ${c.open} open, ${c.close} closed"/>
+        <rect class="ssfm-hit" x="${x0 + 2}" y="${plotTop - 8}" width="${band - 4}" height="${plotBottom - plotTop + 40}" rx="8" tabindex="0" role="button" aria-expanded="false" aria-label="${esc(c.label)}: ${c.open} open, ${c.close} closed. Show its red tags"/>
         ${one(xo, c.open, 'open')}${one(xc, c.close, 'close')}
         <text x="${mid}" y="${plotBottom + 24}" class="ssfm-cat" text-anchor="middle">${esc(c.label)}</text>
         ${overdue(c) ? `<circle cx="${mid}" cy="${plotBottom + 36}" r="3" class="ssfm-late-dot"/>` : ''}
@@ -85,20 +85,65 @@ const RedTagMonthly = (() => {
     return `<header><strong>${esc(c.label)}</strong>${overdue(c) ? '<em>Past due date</em>' : ''}</header>
       ${c.sections.length && c.sections.join() !== c.label ? `<p>${esc(c.sections.join(', '))}</p>` : ''}
       <dl><div class="is-open"><dt>Open</dt><dd>${c.open}</dd></div><div class="is-close"><dt>Closed</dt><dd>${c.close}</dd></div><div><dt>Close rate</dt><dd>${total ? rate(c.close, total) + '%' : '-'}</dd></div></dl>
-      <ul>${dates}</ul>`;
+      <ul>${dates}</ul>${c.tags.length ? `<footer>Click to see the ${c.tags.length === 1 ? 'red tag' : c.tags.length + ' red tags'}</footer>` : ''}`;
+  }
+
+  /* ---------- The red tags behind a section: click a bar or column to list them ---------- */
+  const closed = status => ['Resolved', 'Closed'].includes(status);
+  function tagRow(t) {
+    const tone = closed(t.status) ? 'close' : t.status === 'Open' ? 'open' : 'progress';
+    return `<li><button type="button" class="ssfm-tag" data-tag="${t.id}">
+      <span class="ssfm-tag-id">${esc(t.red_tag_id)}</span>
+      <span class="ssfm-tag-hazard">${esc(t.hazard)}</span>
+      <span class="ssfm-tag-meta">${esc(longDate(t.finding_date))}${t.pic && t.pic !== 'Not recorded' ? ` <span aria-hidden="true">/</span> ${esc(t.pic)}` : ''}</span>
+      <span class="ssfm-tag-status is-${tone}">${esc(t.status === 'Action taken · awaiting review' ? 'Awaiting review' : t.status)}</span>
+      <svg class="ssfm-tag-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+    </button></li>`;
+  }
+  function tagList(c) {
+    const open = c.tags.filter(t => !closed(t.status)), done = c.tags.filter(t => closed(t.status));
+    const block = (label, rows, tone) => rows.length ? `<div class="ssfm-tag-group is-${tone}"><h4>${label} <span>${rows.length}</span></h4><ul>${rows.map(tagRow).join('')}</ul></div>` : '';
+    return `<div class="ssfm-tags-inner"><header><div><h3>${esc(c.label)} red tags</h3><p>${esc(c.sections.join(', ') || c.label)}, ${esc(monthName(state.data.month))}. Select a red tag to open it.</p></div>
+      <button type="button" class="ssfm-tags-close" data-tags-close aria-label="Close the list"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
+      ${c.tags.length ? block('Open', open, 'open') + block('Closed', done, 'close') : '<p class="ssfm-tags-empty">No red tags in this section this month.</p>'}</div>`;
+  }
+  function pickSection(root, i, {quiet = false} = {}) {
+    const sheet = root.querySelector('.ssfm-sheet'), panel = sheet.querySelector('[data-ssfm-tags]');
+    const same = i === state.picked && !quiet;
+    state.picked = same ? -1 : i;
+    sheet.querySelectorAll('[data-col]').forEach(el => el.classList.toggle('is-picked', Number(el.dataset.col) === state.picked));
+    sheet.querySelectorAll('.ssfm-hit').forEach(el => el.setAttribute('aria-expanded', String(Number(el.closest('[data-col]').dataset.col) === state.picked)));
+    const from = panel.offsetHeight;
+    if (state.picked < 0) panel.innerHTML = '';
+    else panel.innerHTML = tagList(state.data.columns[state.picked]);
+    panel.classList.toggle('is-open', state.picked >= 0);
+    if (quiet || !moving()) return;
+    const to = panel.offsetHeight;
+    panel.animate([{height: from + 'px'}, {height: to + 'px'}], {duration: 460, easing: EASE});
+    panel.querySelectorAll('.ssfm-tag-group li').forEach((li, n) => li.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 360, delay: 120 + Math.min(n, 12) * 35, easing: EASE, fill: 'backwards'}));
+    if (state.picked >= 0 && !same) requestAnimationFrame(() => { const r = panel.getBoundingClientRect(); if (r.bottom > innerHeight) panel.scrollIntoView({block: 'nearest', behavior: 'smooth'}); });
+  }
+  function openTag(id) {
+    const show = () => typeof genbaDetail === 'function' ? genbaDetail(id) : (location.hash = '#/red-tag/' + id);
+    if (document.fullscreenElement) document.exitFullscreen().then(show, show); else show();
   }
   function bindHover(root) {
-    const sheet = root.querySelector('.ssfm-sheet'), box = sheet.querySelector('.ssfm-chart-box'), tip = sheet.querySelector('.ssfm-tip');
+    const sheet = root.querySelector('.ssfm-sheet');
+    if (sheet.dataset.bound) return;
+    sheet.dataset.bound = '1';
+    const box = () => sheet.querySelector('.ssfm-chart-box'), tipEl = () => sheet.querySelector('.ssfm-tip');
     let hot = -1;
+    sheet.addEventListener('ssfm:redraw', () => { hot = -1; });
     const light = i => {
       if (i === hot) return;
       hot = i;
       sheet.classList.toggle('has-hot', i >= 0);
       sheet.querySelectorAll('[data-col]').forEach(el => el.classList.toggle('is-hot', Number(el.dataset.col) === i));
       sheet.querySelectorAll('[data-cols]').forEach(el => el.classList.toggle('is-hot', el.dataset.cols.split(' ').map(Number).includes(i)));
+      const tip = tipEl();
       if (i < 0) { tip.classList.remove('is-shown'); return; }
       tip.innerHTML = details(state.data.columns[i]); tip.hidden = false;
-      const hit = box.querySelector(`.ssfm-col[data-col="${i}"] .ssfm-hit`).getBoundingClientRect(), frame = box.getBoundingClientRect();
+      const hit = box().querySelector(`.ssfm-col[data-col="${i}"] .ssfm-hit`).getBoundingClientRect(), frame = box().getBoundingClientRect();
       const x = hit.left - frame.left + hit.width / 2, w = tip.offsetWidth;
       tip.style.left = Math.min(frame.width - w - 8, Math.max(8, x - w / 2)) + 'px';
       requestAnimationFrame(() => tip.classList.add('is-shown'));
@@ -108,7 +153,15 @@ const RedTagMonthly = (() => {
     sheet.addEventListener('pointerleave', () => light(-1));
     sheet.addEventListener('focusin', event => light(pick(event)));
     sheet.addEventListener('focusout', event => { if (!sheet.contains(event.relatedTarget)) light(-1); });
+    sheet.addEventListener('click', event => {
+      const tag = event.target.closest('[data-tag]');
+      if (tag) return openTag(tag.dataset.tag);
+      if (event.target.closest('[data-tags-close]')) { pickSection(root, state.picked); return; }
+      const col = event.target.closest('.ssfm-col[data-col], .ssfm-table td[data-col]');
+      if (col) pickSection(root, Number(col.dataset.col));
+    });
     sheet.addEventListener('keydown', event => {
+      if (event.target.classList.contains('ssfm-hit') && ['Enter', ' '].includes(event.key)) { event.preventDefault(); pickSection(root, Number(event.target.closest('[data-col]').dataset.col)); return; }
       if (!event.target.classList.contains('ssfm-hit') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       event.preventDefault();
       const hits = [...sheet.querySelectorAll('.ssfm-hit')], i = hits.indexOf(event.target) + (event.key === 'ArrowRight' ? 1 : -1);
@@ -140,7 +193,10 @@ const RedTagMonthly = (() => {
     sheet.removeAttribute('aria-busy');
     sheet.innerHTML = `<header class="ssfm-head"><div><h2>SSFM Finding Status</h2><p>Red tag gemba, ${esc(monthName(data.month))}</p></div>
       <ul class="ssfm-legend"><li class="is-open"><i></i>Open</li><li class="is-close"><i></i>Closed</li><li class="is-late"><i></i>Past due date</li></ul></header>
-      ${summary(data)}${chart(data)}${table(data)}`;
+      ${summary(data)}${chart(data)}${table(data)}
+      <section class="ssfm-tags" data-ssfm-tags aria-live="polite"></section>
+      <p class="ssfm-tags-hint">Click a section in the chart or table to see its red tags.</p>`;
+    sheet.dispatchEvent(new Event('ssfm:redraw'));
     /* Each section column keeps room for a full date; below that the table scrolls instead of squeezing. */
     const grid = sheet.querySelector('.ssfm-table'), n = data.columns.length;
     grid.style.setProperty('--ssfm-cols', n);
@@ -153,6 +209,8 @@ const RedTagMonthly = (() => {
     root.querySelector('[data-ssfm-next]').disabled = state.month >= thisMonth();
     root.querySelector('[data-ssfm-updated]').textContent = 'Updated ' + new Date().toLocaleTimeString('en-MY', {timeZone: TZ, hour: 'numeric', minute: '2-digit'});
     bindHover(root);
+    /* A refresh keeps the open list; a new month starts closed. */
+    if (state.picked >= 0 && state.picked < data.columns.length) pickSection(root, state.picked, {quiet: true}); else state.picked = -1;
     animate(root, state.direction, animated);
   }
 
@@ -171,22 +229,25 @@ const RedTagMonthly = (() => {
     }
   }
 
-  function render() {
-    state.month = state.month || thisMonth();
-    renderSafetyModuleContent(`<div class="page inner-page ssfm-page"><div class="ssfm-toolbar"><div class="ssfm-month"><button type="button" class="ssfm-step" data-ssfm-prev aria-label="Previous month">${icon('chevron', 18)}</button><h1 data-ssfm-month aria-live="polite">${esc(monthName(state.month))}</h1><button type="button" class="ssfm-step" data-ssfm-next aria-label="Next month">${icon('chevron', 18)}</button></div>
+  /* The board itself: month steps, the sheet and its note. Used on its own page and at the top of
+     the Red Tag dashboard, where it is the main view. */
+  function mount(host, {embedded = false} = {}) {
+    const title = embedded ? 'h2' : 'h1';
+    host.innerHTML = `<div class="ssfm-board${embedded ? ' is-embedded' : ''}"><div class="ssfm-toolbar"><div class="ssfm-month"><button type="button" class="ssfm-step" data-ssfm-prev aria-label="Previous month">${icon('chevron', 18)}</button><${title} data-ssfm-month aria-live="polite">${esc(monthName(state.month || thisMonth()))}</${title}><button type="button" class="ssfm-step" data-ssfm-next aria-label="Next month">${icon('chevron', 18)}</button></div>
       <span class="ssfm-updated" data-ssfm-updated></span><button type="button" class="primary-button ssfm-present" data-ssfm-present>Present full screen</button></div>
       <section class="ssfm-sheet" aria-busy="true">${SHEUI.skeleton('cards', 1, 'Loading the board')}</section>
       <p class="ssfm-note">Counts red tags by gemba date. DD is the due date, ${DUE_DAYS} days after the gemba. Hover a section for details. The board refreshes every minute.</p>
-      <p class="form-error" role="alert" hidden></p></div>`);
-    const root = content.querySelector('.ssfm-page');
-    const go = by => { state.month = shift(state.month, by); state.direction = by; load(root); };
+      <p class="form-error" role="alert" hidden></p></div>`;
+    state.month = state.month || thisMonth();
+    const root = host.querySelector('.ssfm-board');
+    const go = by => { state.month = shift(state.month, by); state.direction = by; state.picked = -1; load(root); };
     root.querySelector('[data-ssfm-prev]').onclick = () => go(-1);
     root.querySelector('[data-ssfm-next]').onclick = () => go(1);
     root.querySelector('[data-ssfm-present]').onclick = () => {
       const sheet = root.querySelector('.ssfm-sheet');
       if (document.fullscreenElement) document.exitFullscreen(); else sheet.requestFullscreen?.().catch(() => {});
     };
-    state.data = null; state.direction = 0;
+    state.data = null; state.direction = 0; state.picked = -1;
     load(root);
     clearInterval(state.timer);
     state.timer = setInterval(() => {
@@ -195,5 +256,10 @@ const RedTagMonthly = (() => {
     }, 60000);
   }
 
-  return {render};
+  function render() {
+    renderSafetyModuleContent('<div class="page inner-page ssfm-page" data-ssfm-host></div>');
+    mount(content.querySelector('[data-ssfm-host]'));
+  }
+
+  return {render, mount};
 })();

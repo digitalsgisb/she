@@ -89,10 +89,12 @@ def monthly(db, month):
     if not isinstance(month, str) or not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month):
         raise ValueError('Choose a valid month.')
     lookup = {name.casefold(): label for label, names in SSFM_COLUMNS for name in names}
-    columns = {label: dict(label=label, sections=[], dates=set(), open=0, close=0) for label, _ in SSFM_COLUMNS}
-    for row in db.execute("SELECT section,finding_date,status FROM redtag_findings WHERE substr(finding_date,1,7)=? ORDER BY finding_date,id", (month,)):
+    columns = {label: dict(label=label, sections=[], dates=set(), open=0, close=0, tags=[]) for label, _ in SSFM_COLUMNS}
+    for row in db.execute("SELECT id,red_tag_id,section,pic,hazard,rank,finding_date,status FROM redtag_findings WHERE substr(finding_date,1,7)=? ORDER BY finding_date,id", (month,)):
         label = lookup.get(row['section'].strip().casefold(), row['section'].strip())
-        column = columns.setdefault(label, dict(label=label, sections=[], dates=set(), open=0, close=0))
+        column = columns.setdefault(label, dict(label=label, sections=[], dates=set(), open=0, close=0, tags=[]))
+        column['tags'].append(dict(id=row['id'], red_tag_id=row['red_tag_id'], finding_date=row['finding_date'], status=row['status'],
+                                   pic=row['pic'], rank=row['rank'], hazard=row['hazard'][:160]))
         if row['section'] not in column['sections']:
             column['sections'].append(row['section'])
         column['dates'].add(row['finding_date'])

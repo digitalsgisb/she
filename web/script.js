@@ -57,6 +57,7 @@ const routes = {
   'flood-alert': { title: 'Flood Alert', icon: 'droplet' },
   'red-tag': { title: 'Red Tag', icon: 'tag' },
   'red-tag-pic': { title: 'Assigned to me', icon: 'tag' },
+  'red-tag-monthly': { title: 'SSFM Finding Status', icon: 'tag' },
   'hiyari-hatto': { title: 'Hiyari Hatto', icon: 'alert' },
   co2: { title: 'CO2', icon: 'leaf' },
   findings: { title: 'Environmental Findings', icon: 'clipboard' },
@@ -107,7 +108,7 @@ function moduleEntryRoute(key){return key==='daily-safety-patrol'?'patrol-home':
 
 function safetyModule(key = currentRoute()) {
   if (['patrol-home','daily-safety-patrol','patrol-overview','checklist-builder'].includes(key)) return 'daily-safety-patrol';
-  return findingModuleHomes[key]?.module || (key === 'red-tag-pic' ? 'red-tag' : key);
+  return findingModuleHomes[key]?.module || (['red-tag-pic','red-tag-monthly'].includes(key) ? 'red-tag' : key);
 }
 function moduleView() {
   const view = new URLSearchParams(location.hash.split('?')[1] || '').get('view');
@@ -120,10 +121,10 @@ function moduleNavigation() {
   const links = patrol
     ? [['patrol-home','Overview'],['daily-safety-patrol','Checklist'],['patrol-overview','History'],['checklist-builder','Checklist Builder']]
     : module==='red-tag'
-      ? [['red-tag-home','Overview'],['red-tag?new=1','Findings'],['red-tag?view=history','History'],['red-tag-pic','Assigned to me']]
+      ? [['red-tag-home','Overview'],['red-tag?new=1','Findings'],['red-tag?view=history','History'],['red-tag-monthly','Monthly status'],['red-tag-pic','Assigned to me']]
       : [[moduleEntryRoute(module),'Overview'],[module,'New report'],[module+'?view=active','Current Active'],[module+'?view=history','History']];
   const selected = module==='red-tag'
-    ? key==='red-tag-pic'?key:key==='red-tag-home'?'red-tag-home':moduleView()==='history'?'red-tag?view=history':new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1'?'red-tag?new=1':'red-tag-home'
+    ? ['red-tag-pic','red-tag-monthly'].includes(key)?key:key==='red-tag-home'?'red-tag-home':moduleView()==='history'?'red-tag?view=history':new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1'?'red-tag?new=1':'red-tag-home'
     : patrol&&key==='daily-safety-patrol'&&/^\d+$/.test(location.hash.split('?')[0].split('/')[2]||'') ? (new URLSearchParams(location.hash.split('?')[1]||'').get('followup')==='1'?'patrol-home':'patrol-overview') : patrol || findingModuleHomes[key] ? key : module + (moduleView()==='checklist' ? '' : '?view='+moduleView());
   return `<nav class="module-tabs" aria-label="${routes[module].title} sections">${links.filter(([target])=>canAccessRoute(target.split('?')[0])).map(([target,label])=>`<a href="#/${target}" ${selected===target?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 }
@@ -1017,6 +1018,7 @@ function renderPage() {
   else if(key==='accident-register')SHEMonitoring.mount('accident-dashboard',true);
   else if(SHEMonitoring.configs[key]?.area==='environment')SHEMonitoring.mount(key);
   else if(key==='dashboard'||key.endsWith('-dashboard'))renderStatsDashboard(key==='dashboard'?'safety-dashboard':key);
+  else if (key === 'red-tag-monthly') RedTagMonthly.render();
   else if (['red-tag','red-tag-pic'].includes(key)) renderGenba().then(()=>{const id=location.hash.split('/')[2];if(currentRoute()===key&&/^\d+$/.test(id||''))genbaDetail(id);else if(currentRoute()===key&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')genbaNew();});
   else if (key === 'work-orders') renderWorkOrders();
   else if (key === 'flood-alert') renderFloodAlerts();

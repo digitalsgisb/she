@@ -530,7 +530,8 @@ class Handler(BaseHTTPRequestHandler):
         assets.update({"/statistics-ui.js": WEB / "statistics-ui.js", "/statistics.css": WEB / "statistics.css"})
         assets["/finding-detail.js"] = WEB / "finding-detail.js"
         assets.update({"/patrol-tracker.js": WEB / "patrol-tracker.js", "/patrol-tracker.css": WEB / "patrol-tracker.css",
-                       "/redtag-tracker.js": WEB / "redtag-tracker.js", "/redtag-tracker.css": WEB / "redtag-tracker.css"})
+                       "/redtag-tracker.js": WEB / "redtag-tracker.js", "/redtag-tracker.css": WEB / "redtag-tracker.css",
+                       "/redtag-monthly.js": WEB / "redtag-monthly.js", "/redtag-monthly.css": WEB / "redtag-monthly.css"})
         assets.update({"/glass.css": WEB / "glass.css", "/bottom-nav.js": WEB / "bottom-nav.js"})
         assets.update({"/design-system.css": WEB / "design-system.css", "/design-system.js": WEB / "design-system.js"})
         assets["/air-leak-ui.js"] = WEB / "air-leak-ui.js"

@@ -23,6 +23,10 @@ DEFAULT_SECTIONS = [
     ('Floor Carpet', ['Abu', 'Nagen']), ('Roll Making', ['Jafri', 'MD Fauzi']),
     ('Raw Material Store', ['Yusof', 'Kamrul']), ('Maintenance', ['Shahmy']),
     ('Mould Maker', ['Syukry']), ('Luggage Mat', ['Rohaidzat', 'Azhar']), ('Macro', ['Aman'])]
+# SSFM Finding Status board (morning market): template columns, in order, and the SHE sections each one counts.
+SSFM_COLUMNS = [('FG', ('FG Store',)), ('Mold/ CF Storage', ('Mould/Jig Storage', 'Mold/CF Storage', 'CF Storage')),
+                ('MF', ('Mini Forming',)), ('FC', ('Floor Carpet',)), ('RM', ('Roll Making',)), ('RMS', ('Raw Material Store',)),
+                ('MM', ('Mould Maker',)), ('MAINT', ('Maintenance',)), ('LM', ('Luggage Mat',)), ('CANTEEN', ('Canteen',)), ('MACRO', ('Macro',))]
 STATUSES = ('Open', 'In progress', 'Action taken · awaiting review', 'Resolved', 'Closed')
 
 def init(db):
@@ -78,6 +82,23 @@ def finding(row):
 def latest_action_photo(db, finding_id):
     update = db.execute('SELECT id FROM redtag_updates WHERE finding_id=? AND after_photo IS NOT NULL ORDER BY id DESC LIMIT 1', (finding_id,)).fetchone()
     return f"/api/red-tags/{finding_id}/updates/{update['id']}/photo" if update else ''
+
+
+def monthly(db, month):
+    """Open/closed red tags per SSFM column for one month (by finding date), with that column's gemba dates."""
+    if not isinstance(month, str) or not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month):
+        raise ValueError('Choose a valid month.')
+    lookup = {name.casefold(): label for label, names in SSFM_COLUMNS for name in names}
+    columns = {label: dict(label=label, sections=[], dates=set(), open=0, close=0) for label, _ in SSFM_COLUMNS}
+    for row in db.execute("SELECT section,finding_date,status FROM redtag_findings WHERE substr(finding_date,1,7)=? ORDER BY finding_date,id", (month,)):
+        label = lookup.get(row['section'].strip().casefold(), row['section'].strip())
+        column = columns.setdefault(label, dict(label=label, sections=[], dates=set(), open=0, close=0))
+        if row['section'] not in column['sections']:
+            column['sections'].append(row['section'])
+        column['dates'].add(row['finding_date'])
+        column['close' if row['status'] in ('Resolved', 'Closed') else 'open'] += 1
+    result = [dict(c, dates=sorted(c['dates'])) for c in columns.values()]
+    return dict(month=month, columns=result, open=sum(c['open'] for c in result), close=sum(c['close'] for c in result))
 
 
 def imported(db, ids):
@@ -150,6 +171,10 @@ def get(h, db, path, user):
                 source = imported(db, [row['id']]).get(row['id'])
                 h.send_json(200, dict(finding=dict(finding(row), imported=bool(source), source=source), updates=[dict(r) for r in db.execute(
                     'SELECT id,finding_id,actor,status,note,created_at,(after_photo IS NOT NULL) AS has_after_photo FROM redtag_updates WHERE finding_id=? ORDER BY id', (row['id'],))]))
+            return
+        if path == '/api/red-tags/monthly':
+            month = parse_qs(urlsplit(h.path).query).get('month', [datetime.now(TZ).strftime('%Y-%m')])[0]
+            h.send_json(200, monthly(db, month))
             return
         if path not in ('/api/red-tags', '/api/red-tags/print', '/api/red-tags/export'):
             h.error_json(404, 'Not found.')

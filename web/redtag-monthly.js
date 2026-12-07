@@ -264,7 +264,8 @@ const RedTagMonthly = (() => {
   }
 
   function render() {
-    renderSafetyModuleContent('<div class="page inner-page ssfm-page" data-ssfm-host></div>');
+    // The module shell keeps the page's class and children, not its attributes: mount inside a child.
+    renderSafetyModuleContent('<div class="page inner-page ssfm-page"><div data-ssfm-host></div></div>');
     mount(content.querySelector('[data-ssfm-host]'));
   }
 

@@ -608,10 +608,10 @@ class AccountFlowTests(unittest.TestCase):
         answers = {f"{group}_{index}": "ok" for group, count in server.PATROL_GROUPS.items() for index in range(count)}
         payload = {"inspector_name": "Inspector", "answers": answers, "rating": 3}
         other_id = self.request('/api/patrols', 'POST', payload, admin_cookie, admin_csrf)[1]['id']
-        own_id = self.request('/api/patrols', 'POST', payload, cookie, csrf)[1]['id']
-        self.assertEqual([row['id'] for row in self.request('/api/patrols', cookie=cookie)[1]['patrols']], [own_id])
-        self.assertEqual(self.request(f'/api/patrols/{other_id}', cookie=cookie)[0], 404)
-        self.assertEqual(self.request(f'/api/patrols/{own_id}', cookie=cookie)[0], 200)
+        # Committee accounts work on Red Tag and Air Leak only; patrols are refused.
+        self.assertEqual(self.request('/api/patrols', 'POST', payload, cookie, csrf)[0], 403)
+        self.assertEqual(self.request('/api/patrols', cookie=cookie)[0], 403)
+        self.assertEqual(self.request(f'/api/patrols/{other_id}', cookie=cookie)[0], 403)
         for role in ('user', 'safety_committee'):
             status, data, _ = self.request(f'/api/users/{account_id}', 'PATCH', {'role': role}, admin_cookie, admin_csrf)
             self.assertEqual(status, 200)

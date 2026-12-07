@@ -23,7 +23,9 @@ The workflow is **Open → In progress → Action taken · awaiting review → R
 
 ## Red Tag overview
 
-**Red Tag → Overview** shows a month calendar next to the follow-up list, the same layout as patrol tracking. Each red tag is a tick on its date: amber is Open, blue is In progress or waiting for SHE to verify, green is Resolved/Closed. The list shows every open tag, oldest first. Select a day to see all of that day's tags, how many are still open and how many are not printed yet. Phones show the list without the calendar.
+**Red Tag → Overview** shows a month calendar next to the follow-up list, the same layout as patrol tracking. Each red tag is a tick on its date: amber is Open, blue is In progress or waiting for SHE to verify, green is Resolved/Closed. The list shows every open tag, oldest first. Select a day to see all of that day's tags and how many are still open. Phones show the list without the calendar. The header has **New red tag**; Executives on desktop also get **Dashboard** and **Sections & PICs** there. Printing is not on the Overview: it has its own tab.
+
+The Red Tag tabs are **Overview**, **Findings** (open and in-progress tags from any date), **History** (every tag, open and closed, with **Export CSV**), **Monthly status**, **Print** and **Assigned to me**. Assigned to me is a PIC's list; Executives and Admins see it only when a PIC name in Sections & PICs is linked to their account.
 
 Tags imported from AppSheet carry a dashed **AppSheet** stamp on their card, in the Findings and History tables, and at the top of their detail panel (with the last sync time).
 
@@ -31,17 +33,27 @@ Tags imported from AppSheet carry a dashed **AppSheet** stamp on their card, in 
 
 The QR on each printed tag opens that tag's own page at `/tag/<id>/<code>`, with no sign-in. The PIC sees the hazard, before photo and history, writes what was done, adds an after photo (camera or gallery) and their name, then chooses **Close red tag** or **Save as in progress**. Sending the after photo closes the tag straight away; no SHE verification step. The update appears in the tag's history as `<name> (via QR)`. In the app, an assigned PIC closes a tag the same way: **Close red tag** with an after photo. Executives and Admins can still close or resolve any tag, with or without a photo, and can reopen one by setting it back to Open.
 
-The code in the link is signed with a key stored in the SHE database, so a link opens only its own tag and other tag numbers can't be guessed. Anyone holding the printed tag can close it with a photo, so SHE should review the after photos in the tag history. Tags printed before this change have the old QR, which asks for sign-in; reprint them to get the no-sign-in link. Updates from one network are limited to 30 per 10 minutes.
+The code in the link is signed with a key stored in the SHE database, so a link opens only its own tag and other tag numbers can't be guessed. Anyone holding the printed tag can close it with a photo, so SHE should review the after photos in the tag history. Tags printed before this change have the old QR, which asks for sign-in. When this version first starts, every still-open tag printed up to the end of 4 Dec 2026 goes back into the Print queue once, so it can be reprinted with the no-sign-in link. Updates from one network are limited to 30 per 10 minutes.
 
 ## Print and Google Sheets export
 
-The print bar sits at the top of **Red Tag → Overview** (not shown to Safety Committee accounts). Pick a date, or select a day in the calendar, then **Print tags**. A selected day also has **Print this day**, and each tag's detail panel has **Print this tag**. The sheet opens in a popup inside SHE Digital; use **Print / Save PDF** there. Standard tags match the old attachment size: approximately **94 × 85 mm**, with **six tags per A4 sheet (two columns by three rows)** and 8 mm page margins. Each tag has the before photo on the left, its QR and key details on the right, Issue/Action text below, a physical red-tag number blank, and a staple footer. Print at **100% / actual size**, with browser headers and footers disabled. Long descriptions wrap and may expand a card instead of being truncated. Confirm printing from the finding detail only after printing succeeds.
+Printing has its own tab, **Red Tag → Print** (desktop only, not shown to Safety Committee accounts). It opens on **Not printed yet**: every open or in-progress tag that has never been printed, oldest first, all ticked. Untick any to skip, then **Print N tags**. Beside the queue, **Reprint a day** prints every tag found on a date and **Reprint one tag** finds a tag by its ID. The sheet opens in a popup inside SHE Digital; pressing **Print / Save PDF** there marks those tags as printed (with the date and who printed), so they leave the queue. Reprinting is always allowed and just updates the printed date. Standard tags match the old attachment size: approximately **94 × 85 mm**, with **six tags per A4 sheet (two columns by three rows)** and 8 mm page margins. Each tag has the before photo on the left, its QR and key details on the right, Issue/Action text below, a physical red-tag number blank, and a staple footer. Print at **100% / actual size**, with browser headers and footers disabled. Long descriptions wrap and may expand a card instead of being truncated.
 
-**Export for Google Sheets** downloads that date's findings as CSV, with column names matching the existing red-tag terminology. In Google Sheets, use **File → Import → Upload → Insert new sheet(s)**. Keep the native export in a separate tab; the old Apps Script has positional photo columns, and its print routine expects Drive picture paths. Photos remain authenticated inside SHE Digital and are not copied to Drive or included as public image URLs in the CSV. The original Apps Script remains unchanged. CSV imports do not sync later status or photo changes; export again when needed. Native printing includes the photos directly. Each printed finding also includes a locally generated QR and a link to that exact record. Scanning asks for a SHE login if needed, then opens the finding. Set `SHE_PUBLIC_URL` to the public app address before printing; it defaults to `https://she.sugidigital.org`.
+**Export CSV** (on the History tab) downloads every red tag as CSV, with column names matching the existing red-tag terminology. In Google Sheets, use **File → Import → Upload → Insert new sheet(s)**. Keep the native export in a separate tab; the old Apps Script has positional photo columns, and its print routine expects Drive picture paths. Photos remain authenticated inside SHE Digital and are not copied to Drive or included as public image URLs in the CSV. The original Apps Script remains unchanged. CSV imports do not sync later status or photo changes; export again when needed. Native printing includes the photos directly. Each printed finding also includes a locally generated QR that opens that tag's no-sign-in page (see above). Set `SHE_PUBLIC_URL` to the public app address before printing; it defaults to `https://she.sugidigital.org`.
 
 ## Roles and existing installations
 
-All accounts share workspace features; per-account feature selections are no longer used. Roles still control privileged actions. Administrators and Executives can open dashboards. Executives can manage regular User accounts, and Admins manage all accounts, including Safety Committee. Safety Committee phone navigation is Home, Red Tag, Air Leak and More.
+All accounts share workspace features; per-account feature selections are no longer used. Roles still control privileged actions. Administrators and Executives can open dashboards. Executives can manage regular User accounts, and Admins manage all accounts, including Safety Committee.
+
+### Safety Committee accounts
+
+Safety Committee accounts focus on Red Tag and Air Leak. Setting the role in User Management takes effect on their next page load.
+
+- **Sidebar and More:** Home, Red Tag, Air Leak and My Account. Other modules are hidden, and the server refuses their APIs (403).
+- **Red Tag tabs:** Overview, Findings, History and Monthly status. Assigned to me appears only when a PIC name is linked to their account. Print, Dashboard, Sections & PICs, Edit details and Delete stay with Executives.
+- **Air Leak:** report a leak (the work order is issued automatically), Current Active, History, and each report's follow-up page with the work order's before and after photos. They can open Air Leak reports only, and read work orders only when they were raised from an Air Leak report.
+- **Phone bottom bar** follows the module: in Red Tag (and on Home and My Account) it is Overview · New · Findings · More; in Air Leak it is Overview · Report · Active · More.
+- Flood emergency pop-ups still reach them.
 
 Database migration runs automatically on application startup. Findings, photo evidence, PIC assignments, and action history live in the existing SQLite database volume. Back up the database before upgrading. Deploy with the normal rebuild command:
 
@@ -85,6 +97,10 @@ When everyone uses SHE Digital, remove `SHE_APPSHEET_CSV_URL` from `.env`, redep
 Backend checks: `python -m unittest -v test_server test_reporting.ReportingTests test_redtag.GenbaTests`. The new genba tests use an in-memory HTTP transport to test authenticated routes without external network access. The browser QA script covers desktop/mobile form submission, restricted PIC navigation, camera/gallery controls, image optimization, and a failed-send retry.
 
 Browser checks: install Playwright for development, then run `node test_genba_ui.cjs`. Optional `SHE_QA_BROWSER` selects an installed Chrome/Chromium executable; `SHE_QA_PYTHON` selects Python and `SHE_QA_PLAYWRIGHT` selects the Playwright package. Screenshots are written to the ignored `.qa-temp` directory. Production runs without these development dependencies. The PIC inbox shows the latest 500 assigned findings.
+
+## Edit red tag details (Executives)
+
+Executives and Admins see **Edit details** in a red tag's pop-up. They can correct the date, section, PIC, machine, type of stop, rank, hazard and recommendation. The tag ID, photos and status stay the same, and the action history records who changed what. Moving a tag to another section or PIC re-links it to that PIC's account. For a tag imported from AppSheet, a later change to the same record in AppSheet replaces these edits at the next sync.
 
 ## SSFM Finding Status board
 

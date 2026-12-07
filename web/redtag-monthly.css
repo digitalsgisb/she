@@ -154,7 +154,7 @@
 .ssfm-tags-inner h3 { margin: 0; font: 800 17px/1.2 Manrope, Arial, sans-serif; color: var(--ssfm-ink); letter-spacing: -.01em; }
 .ssfm-tags-inner header p { margin: 3px 0 0; font-size: 12.5px; color: var(--ssfm-muted); }
 .ssfm-tags-close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--ssfm-line); border-radius: 50%; background: var(--ssfm-paper); color: var(--ssfm-muted); cursor: pointer; transition: background-color .25s var(--ssfm-ease), color .25s var(--ssfm-ease), transform .3s var(--ssfm-ease); }
-.ssfm-tags-close:hover { color: var(--ssfm-ink); transform: rotate(90deg); }
+.ssfm-tags-close:hover { color: var(--ssfm-ink); background: #eef4f1; }
 .ssfm-tags-close:focus-visible, .ssfm-tag:focus-visible { outline: 3px solid #9fd5b6; outline-offset: 2px; }
 .ssfm-tag-group + .ssfm-tag-group { margin-top: 14px; }
 .ssfm-tag-group h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px 2px; font-size: 12.5px; font-weight: 700; color: var(--ssfm-muted); }

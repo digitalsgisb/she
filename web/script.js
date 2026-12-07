@@ -20,6 +20,8 @@ const icon = (name, size = 20) => {
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     briefcase: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18m-11 0v2h4v-2"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
   };
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 };
@@ -58,6 +60,7 @@ const routes = {
   'red-tag': { title: 'Red Tag', icon: 'tag' },
   'red-tag-pic': { title: 'Assigned to me', icon: 'tag' },
   'red-tag-monthly': { title: 'SSFM Finding Status', icon: 'tag' },
+  'red-tag-print': { title: 'Print red tags', icon: 'tag' },
   'hiyari-hatto': { title: 'Hiyari Hatto', icon: 'alert' },
   co2: { title: 'CO2', icon: 'leaf' },
   findings: { title: 'Environmental Findings', icon: 'clipboard' },
@@ -80,9 +83,15 @@ const routes = {
 };
 
 
+/* Safety Committee accounts work on Red Tag and Air Leak only; the server refuses the other modules too. */
+const committeeRoutes=['home','red-tag-home','red-tag','red-tag-pic','red-tag-monthly','air-leak-home','air-leak','account','reporting-inbox'];  // reporting-inbox: an Air Leak report's follow-up page only
 function canAccessRoute(key) {
   if (!currentUser) return false;
+  if(currentUser.role==='safety_committee'&&!committeeRoutes.includes(key))return false;
   if(key==='red-tag-dashboard'&&!isRedTagDesktop())return false;
+  if(key==='red-tag-print')return isRedTagDesktop()&&currentUser.role!=='safety_committee'&&Boolean(routes['red-tag']);
+  /* Assigned to me is a PIC's list. Executives, admins and committee members see it only when a PIC name is linked to their account. */
+  if(key==='red-tag-pic'&&['admin','executive','safety_committee'].includes(currentUser.role)&&!(typeof genbaSettings!=='undefined'&&genbaSettings?.assignments?.some(a=>a.user_id===currentUser.id)))return false;
   if (key === 'dashboard' || key.endsWith('-dashboard') || key === 'dashboard-records' || key === 'she-summary') return ['admin','executive'].includes(currentUser.role);
   if (['users','reporting-forms','accident-register','environmental-enforcement-register','environmental-inspection-register'].includes(key)) return ['admin','executive'].includes(currentUser.role);
   return Boolean(routes[key]);
@@ -100,7 +109,7 @@ const envItems = ['reporting-qr', 'reporting-inbox', 'co2', 'kaizen', 'reporting
 const safetyItems = ['daily-safety-patrol', 'red-tag', 'air-leak', 'hiyari-hatto', 'accident-register'];
 
 const findingModuleHomes={
-  'red-tag-home':{module:'red-tag',title:'Red Tag',icon:'tag',description:'Report hazards. Track action.',start:'Findings',startHref:'#/red-tag?new=1'},
+  'red-tag-home':{module:'red-tag',title:'Red Tag',icon:'tag',description:'Report hazards. Track action.',start:'New red tag',startHref:'#/red-tag?new=1'},
   'hiyari-home':{module:'hiyari-hatto',title:'Hiyari Hatto',icon:'alert',description:'Report a near miss and follow it through to verification.',start:'New report',startHref:'#/hiyari-hatto'},
   'air-leak-home':{module:'air-leak',title:'Air Leak',icon:'droplet',description:'Report leaks and track maintenance work from one place.',start:'Report a leak',startHref:'#/air-leak'}
 };
@@ -108,7 +117,7 @@ function moduleEntryRoute(key){return key==='daily-safety-patrol'?'patrol-home':
 
 function safetyModule(key = currentRoute()) {
   if (['patrol-home','daily-safety-patrol','patrol-overview','checklist-builder'].includes(key)) return 'daily-safety-patrol';
-  return findingModuleHomes[key]?.module || (['red-tag-pic','red-tag-monthly'].includes(key) ? 'red-tag' : key);
+  return findingModuleHomes[key]?.module || (['red-tag-pic','red-tag-monthly','red-tag-print'].includes(key) ? 'red-tag' : key);
 }
 function moduleView() {
   const view = new URLSearchParams(location.hash.split('?')[1] || '').get('view');
@@ -121,10 +130,10 @@ function moduleNavigation() {
   const links = patrol
     ? [['patrol-home','Overview'],['daily-safety-patrol','Checklist'],['patrol-overview','History'],['checklist-builder','Checklist Builder']]
     : module==='red-tag'
-      ? [['red-tag-home','Overview'],['red-tag?new=1','Findings'],['red-tag?view=history','History'],['red-tag-monthly','Monthly status'],['red-tag-pic','Assigned to me']]
+      ? [['red-tag-home','Overview'],['red-tag','Findings'],['red-tag?view=history','History'],['red-tag-monthly','Monthly status'],['red-tag-print','Print'],['red-tag-pic','Assigned to me']]
       : [[moduleEntryRoute(module),'Overview'],[module,'New report'],[module+'?view=active','Current Active'],[module+'?view=history','History']];
   const selected = module==='red-tag'
-    ? ['red-tag-pic','red-tag-monthly'].includes(key)?key:key==='red-tag-home'?'red-tag-home':moduleView()==='history'?'red-tag?view=history':new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1'?'red-tag?new=1':'red-tag-home'
+    ? ['red-tag-pic','red-tag-monthly','red-tag-print','red-tag-home'].includes(key)?key:moduleView()==='history'?'red-tag?view=history':'red-tag'
     : patrol&&key==='daily-safety-patrol'&&/^\d+$/.test(location.hash.split('?')[0].split('/')[2]||'') ? (new URLSearchParams(location.hash.split('?')[1]||'').get('followup')==='1'?'patrol-home':'patrol-overview') : patrol || findingModuleHomes[key] ? key : module + (moduleView()==='checklist' ? '' : '?view='+moduleView());
   return `<nav class="module-tabs" aria-label="${routes[module].title} sections">${links.filter(([target])=>canAccessRoute(target.split('?')[0])).map(([target,label])=>`<a href="#/${target}" ${selected===target?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 }
@@ -225,10 +234,18 @@ function renderMobileNavigation(active) {
   mobileTabbar.classList.remove('pic-navigation');
   const committee = currentUser.role === 'safety_committee';
   mobileTabbar.classList.toggle('committee-navigation', committee);
-  const tabs = committee ? [['home','Home','grid'],['red-tag-home','Red Tag','tag'],['air-leak-home','Air Leak','droplet']] : [['home','Home','grid'],['patrol-home','Patrol','clipboard'],['red-tag-home','Red Tag','tag'],['work-orders','Orders','briefcase']];
-  if(isPatrolRoute(active))active='patrol-home';
+  let tabs = [['home','Home','grid'],['patrol-home','Patrol','clipboard'],['red-tag-home','Red Tag','tag'],['work-orders','Orders','briefcase']];
+  if(committee){
+    /* The bar follows the module: Air Leak tools inside Air Leak, Red Tag tools everywhere else. */
+    const params=new URLSearchParams(location.hash.split('?')[1]||''), air=['air-leak','reporting-inbox'].includes(safetyModule(active));
+    tabs = air ? [['air-leak-home','Overview','droplet'],['air-leak','Report','plus'],['air-leak?view=active','Active','list']]
+               : [['red-tag-home','Overview','tag'],['red-tag?new=1','New','plus'],['red-tag','Findings','list']];
+    active = active==='air-leak'?(moduleView()==='active'?'air-leak?view=active':moduleView()==='history'?'':'air-leak')
+           : active==='red-tag'?(params.get('new')==='1'?'red-tag?new=1':moduleView()==='history'?'':'red-tag')
+           : active;
+  }
+  else if(isPatrolRoute(active))active='patrol-home';
   else if(safetyModule(active)==='red-tag')active='red-tag-home';
-  else if(committee&&safetyModule(active)==='air-leak')active='air-leak-home';
   const more = !tabs.some(([key])=>key===active);
   const markup = tabs.map(([key,label,symbol])=>mobileTab(key,label,symbol,active===key)).join('')+`<button class="mobile-tab ${more?'active':''}" id="mobileMoreButton" type="button" data-mobile-more aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">${icon('menu',20)}<span>More</span></button>`;
   const layout=tabs.map(([key])=>key).join(',');
@@ -240,7 +257,15 @@ function renderMobileNavigation(active) {
   });
 }
 
+function renderCommitteeNav(active) {
+  const module=safetyModule(active);
+  const link=(href,label,symbol,selected)=>`<a class="nav-link ${selected?'active':''}" href="#/${href}" ${selected?'aria-current="page"':''}><span class="link-icon">${icon(symbol)}</span><span>${label}</span>${icon('chevron',16)}</a>`;
+  nav.innerHTML=link('home','Home','grid',active==='home')+link('red-tag-home','Red Tag','tag',module==='red-tag')
+    +link('air-leak-home','Air Leak','droplet',['air-leak','reporting-inbox'].includes(module))+link('account','My Account','person',active==='account');
+}
+
 function renderNav(active) {
+  if(currentUser?.role==='safety_committee')return renderCommitteeNav(active);
   const previousSubnavs = [...nav.querySelectorAll('.subnav')];
   const inDashboard=active==='dashboard'||active.endsWith('-dashboard')||active==='dashboard-records';
   nav.innerHTML = `${routeLink('home', `nav-link ${active==='home'?'active':''}`)}<div class="nav-parent"><a class="nav-link ${inDashboard||active==='she-summary'?'active':''}" href="#/dashboard"><span class="link-icon">${icon('grid')}</span><span>Dashboard</span></a><button class="nav-toggle ${dashboardsExpanded?'expanded':''}" id="dashboardToggle" type="button" aria-label="${dashboardsExpanded?'Collapse':'Expand'} dashboards" aria-expanded="${dashboardsExpanded}" aria-controls="dashboardSubnav">${icon('chevron',16)}</button></div>
@@ -330,7 +355,7 @@ async function loadExecutiveOverview() {
 
 function renderCommitteeHome() {
   const day=new Intl.DateTimeFormat('en-MY',{timeZone:'Asia/Kuala_Lumpur',weekday:'long',day:'numeric',month:'short'}).format(new Date());
-  return `<div class="page inner-page home-page committee-page committee-home"><header class="committee-home-heading"><h1>Hello, ${escapeHtml(currentUser.display_name.split(' ')[0])}<span class="committee-wave" aria-hidden="true">✦</span></h1><p>${escapeHtml(day)}</p></header><div class="home-actions committee-home-actions"><a class="committee-home-feature" href="#/red-tag-home"><span class="committee-feature-top">${icon('shield',32)}</span><h2>A small finding.<br>A safer tomorrow.</h2><p>Spot a hazard, add a photo,<br>and get the right person involved.</p><span class="committee-feature-cta">${icon('tag',19)} Open Red Tag ${icon('arrow',19)}</span></a><a class="committee-air-card" href="#/air-leak-home"><span class="committee-air-symbol">${icon('droplet',28)}</span><span><strong>Hear an air leak?</strong><span>Report it. We’ll issue the work order.</span></span>${icon('arrow',21)}</a></div><section class="committee-quick-section"><div class="committee-list-heading"><h2>Keep things moving</h2></div><div class="committee-quick-grid"><a href="#/red-tag-pic">${icon('tag',23)}<strong>My actions</strong><span>Follow up on assigned findings</span>${icon('arrow',16)}</a><a href="#/daily-safety-patrol">${icon('clipboard',23)}<strong>Safety patrol</strong><span>Take a closer look around</span>${icon('arrow',16)}</a></div></section><section class="committee-how"><span>${icon('shield',21)}</span><div><strong>Good observations make a difference.</strong><p>Notice it. Share it. Follow it through.<br>Everything else is a tap away in More.</p></div></section></div>`;
+  return `<div class="page inner-page home-page committee-page committee-home"><header class="committee-home-heading"><h1>Hello, ${escapeHtml(currentUser.display_name.split(' ')[0])}<span class="committee-wave" aria-hidden="true">✦</span></h1><p>${escapeHtml(day)}</p></header><div class="home-actions committee-home-actions"><a class="committee-home-feature" href="#/red-tag-home"><span class="committee-feature-top">${icon('shield',32)}</span><h2>A small finding.<br>A safer tomorrow.</h2><p>Spot a hazard, add a photo,<br>and get the right person involved.</p><span class="committee-feature-cta">${icon('tag',19)} Open Red Tag ${icon('arrow',19)}</span></a><a class="committee-air-card" href="#/air-leak-home"><span class="committee-air-symbol">${icon('droplet',28)}</span><span><strong>Hear an air leak?</strong><span>Report it. We’ll issue the work order.</span></span>${icon('arrow',21)}</a></div><section class="committee-quick-section"><div class="committee-list-heading"><h2>Keep things moving</h2></div><div class="committee-quick-grid"><a href="#/red-tag-pic">${icon('tag',23)}<strong>My actions</strong><span>Follow up on assigned findings</span>${icon('arrow',16)}</a><a href="#/air-leak?view=active">${icon('droplet',23)}<strong>Active air leaks</strong><span>See what maintenance is fixing</span>${icon('arrow',16)}</a></div></section><section class="committee-how"><span>${icon('shield',21)}</span><div><strong>Good observations make a difference.</strong><p>Notice it. Share it. Follow it through.<br>Red Tag and Air Leak are a tap away in More.</p></div></section></div>`;
 }
 
 function sectionCard(key, number, description) {
@@ -578,10 +603,10 @@ function openUserModal(kind, user = null) {
   let fields = '';
   if (kind === 'create') {
     title = 'Add a user';
-    fields = `<label for="userName">Username</label><input id="userName" name="username" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" required /><label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user">User — own patrols</option><option value="safety_committee">Safety Committee — own patrols</option><option value="executive">Executive — all patrols</option><option value="admin">Administrator — all access</option></select><label for="userPassword">Initial password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /><p class="field-hint">Use at least 12 characters.</p>`;
+    fields = `<label for="userName">Username</label><input id="userName" name="username" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" required /><label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user">User — own patrols</option><option value="safety_committee">Safety Committee — Red Tag and Air Leak</option><option value="executive">Executive — all patrols</option><option value="admin">Administrator — all access</option></select><label for="userPassword">Initial password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /><p class="field-hint">Use at least 12 characters.</p>`;
   } else if (kind === 'edit') {
     title = `Edit ${user.display_name}`;
-    fields = `<label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" value="${escapeHtml(user.display_name)}" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user" ${user.role === 'user' ? 'selected' : ''}>User — own patrols</option><option value="safety_committee" ${user.role === 'safety_committee' ? 'selected' : ''}>Safety Committee — own patrols</option><option value="executive" ${user.role === 'executive' ? 'selected' : ''}>Executive — all patrols</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator — all access</option></select><label for="userStatus">Status</label><select id="userStatus" name="active"><option value="true" ${user.active ? 'selected' : ''}>Active</option><option value="false" ${!user.active ? 'selected' : ''}>Inactive</option></select>${user.id === currentUser.id ? '<p class="field-hint">You cannot remove your own admin access.</p>' : ''}`;
+    fields = `<label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" value="${escapeHtml(user.display_name)}" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user" ${user.role === 'user' ? 'selected' : ''}>User — own patrols</option><option value="safety_committee" ${user.role === 'safety_committee' ? 'selected' : ''}>Safety Committee — Red Tag and Air Leak</option><option value="executive" ${user.role === 'executive' ? 'selected' : ''}>Executive — all patrols</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator — all access</option></select><label for="userStatus">Status</label><select id="userStatus" name="active"><option value="true" ${user.active ? 'selected' : ''}>Active</option><option value="false" ${!user.active ? 'selected' : ''}>Inactive</option></select>${user.id === currentUser.id ? '<p class="field-hint">You cannot remove your own admin access.</p>' : ''}`;
   } else {
     title = `Reset password`;
     fields = `<p class="modal-description">Set a new password for ${escapeHtml(user.display_name)}. All current sessions for this user will end.</p><label for="userPassword">New password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />`;
@@ -685,6 +710,7 @@ function startFloodNotifications() {
   const detail = popup.querySelector('[data-flood-popup-detail]');
   const detected = popup.querySelector('[data-flood-popup-time]');
   const seen = new Set();
+  popup.querySelector('a').hidden = currentUser?.role === 'safety_committee';
   let timer;
   let hideTimer;
   let stopped = false;
@@ -1021,6 +1047,7 @@ function renderPage() {
   else if(SHEMonitoring.configs[key]?.area==='environment')SHEMonitoring.mount(key);
   else if(key==='dashboard'||key.endsWith('-dashboard'))renderStatsDashboard(key==='dashboard'?'safety-dashboard':key);
   else if (key === 'red-tag-monthly') RedTagMonthly.render();
+  else if (key === 'red-tag-print') RedTagPrintPage.render();
   else if (['red-tag','red-tag-pic'].includes(key)) renderGenba().then(()=>{const id=location.hash.split('/')[2];if(currentRoute()===key&&/^\d+$/.test(id||''))genbaDetail(id);else if(currentRoute()===key&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')genbaNew();});
   else if (key === 'work-orders') renderWorkOrders();
   else if (key === 'flood-alert') renderFloodAlerts();

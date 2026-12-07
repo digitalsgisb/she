@@ -58,11 +58,12 @@ class GenbaTests(unittest.TestCase):
         completed = self.create(data)
         with server.database() as db:
             db.execute("UPDATE redtag_findings SET status='Resolved' WHERE id=?", (completed['id'],))
-        for view, expected in [('active', active['id']), ('history', completed['id'])]:
+        # Findings shows open work; History is every red tag, newest first.
+        for view, expected in [('active', [active['id']]), ('history', [active['id'], completed['id']])]:
             path = '/api/red-tags?view=' + view
-            self.assertEqual([r['id'] for r in self.request(path, cookie=self.admin)[1]['findings']], [expected])
+            self.assertEqual([r['id'] for r in self.request(path, cookie=self.admin)[1]['findings']], expected)
             # Workspace records are shared with signed-in staff.
-            self.assertEqual([r['id'] for r in self.request(path, cookie=self.other)[1]['findings']], [expected])
+            self.assertEqual([r['id'] for r in self.request(path, cookie=self.other)[1]['findings']], expected)
 
     def test_assigned_pic_inbox_after_photo_and_executive_verification(self):
         self.setup_accounts()

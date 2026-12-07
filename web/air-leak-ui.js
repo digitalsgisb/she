@@ -38,7 +38,7 @@ async function renderAirLeak() {
         // Retain the exact request key and answers after a lost response.
         const result=await api('/api/reporting/submit','POST',{...airLeakPending.payload,token:data.token});
         const plant=airLeakPending.payload.plant;airLeakPending=null;
-        document.getElementById('airLeakComposer').innerHTML=`<div role="status" class="air-leak-confirmation"><h2>Report saved</h2><p>Reference: <strong>${escapeHtml(result.reference)}</strong></p><p>${escapeHtml(airLeakOrderLabel(result.order_state))}</p>${result.order_id?`<a class="primary-button" href="#/work-orders/${encodeURIComponent(result.order_id)}/${plant}">Open work order →</a>`:'<p>Keep this reference. SHE will follow up on the work order.</p>'}<button class="secondary-button" id="airLeakAnother">Report another leak</button></div>`;
+        document.getElementById('airLeakComposer').innerHTML=`<div role="status" class="air-leak-confirmation"><h2>Report saved</h2><p>Reference: <strong>${escapeHtml(result.reference)}</strong></p><p>${escapeHtml(airLeakOrderLabel(result.order_state))}</p>${result.order_id&&currentUser.role!=='safety_committee'?`<a class="primary-button" href="#/work-orders/${encodeURIComponent(result.order_id)}/${plant}">Open work order →</a>`:'<p>Keep this reference. SHE will follow up on the work order.</p>'}<button class="secondary-button" id="airLeakAnother">Report another leak</button></div>`;
         document.getElementById('airLeakAnother').onclick=renderAirLeak;
       }catch(e){error.textContent=e.message+(airLeakPending?' Retry to check the same report without submitting a duplicate.':'');error.hidden=false;button.disabled=false;button.textContent=airLeakPending?'Retry same report':'Submit & issue work order';}
     };

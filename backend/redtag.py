@@ -29,6 +29,9 @@ SSFM_COLUMNS = [('FG', ('FG Store',)), ('Mold/ CF Storage', ('Mould/Jig Storage'
                 ('MM', ('Mould Maker',)), ('MAINT', ('Maintenance',)), ('LM', ('Luggage Mat',)), ('CANTEEN', ('Canteen',)), ('MACRO', ('Macro',))]
 STATUSES = ('Open', 'In progress', 'Action taken · awaiting review', 'Resolved', 'Closed')
 
+OLD_QR_CUTOFF = int(datetime(2026, 12, 5, tzinfo=TZ).timestamp())
+
+
 def init(db):
     db.executescript('''
         CREATE TABLE IF NOT EXISTS redtag_settings (
@@ -60,6 +63,13 @@ def init(db):
             db.execute('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + definition)
     db.execute('INSERT OR IGNORE INTO redtag_settings(id,sections_json) VALUES(1,?)',
                (json.dumps([dict(name=n, pics=p) for n, p in DEFAULT_SECTIONS]),))
+    db.execute('CREATE TABLE IF NOT EXISTS redtag_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    if not db.execute("SELECT 1 FROM redtag_meta WHERE key='requeue_old_qr'").fetchone():
+        # Tags printed before the no-sign-in QR (up to the end of 4 Dec 2026) carry a QR that asks
+        # for a login. Open ones go back into the print queue once so they can be reprinted.
+        db.execute("UPDATE redtag_findings SET printed_at=NULL,printed_by=NULL WHERE printed_at IS NOT NULL AND printed_at<? "
+                   "AND status NOT IN ('Resolved','Closed')", (OLD_QR_CUTOFF,))
+        db.execute("INSERT INTO redtag_meta(key,value) VALUES('requeue_old_qr',?)", (str(int(time.time())),))
 
 def date_key(value):
     if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
@@ -185,6 +195,23 @@ def get(h, db, path, user):
         day = date_key(query.get('date', [datetime.now(TZ).date().isoformat()])[0])
         if query.get('inbox') == ['1'] and path == '/api/red-tags':
             rows = db.execute("SELECT * FROM redtag_findings WHERE assigned_user_id=? ORDER BY CASE WHEN status IN ('Resolved','Closed') THEN 1 ELSE 0 END, finding_date DESC,id DESC LIMIT 500", (user['id'],)).fetchall()
+        elif path == '/api/red-tags/print' and 'ids' in query:
+            # The tags ticked in the Print tab, in the order they were listed.
+            ids = list(dict.fromkeys(query['ids'][0].split(',')))
+            if not 1 <= len(ids) <= 300 or any(not re.fullmatch(r'\d{1,12}', i) for i in ids):
+                raise ValueError('Choose up to 300 red tags to print.')
+            found = {r['id']: r for r in db.execute('SELECT * FROM redtag_findings WHERE id IN (' + ','.join('?' * len(ids)) + ')', [int(i) for i in ids])}
+            rows = [found[int(i)] for i in ids if int(i) in found]
+            day = 'selected tags'
+        elif path == '/api/red-tags' and query.get('view') == ['unprinted']:
+            # The Print tab queue: open or in-progress tags never printed, oldest first.
+            rows = db.execute("SELECT * FROM redtag_findings WHERE printed_at IS NULL AND status NOT IN ('Resolved','Closed') ORDER BY finding_date,id LIMIT 300").fetchall()
+        elif path == '/api/red-tags' and 'q' in query:
+            term = query['q'][0].strip()
+            if not 2 <= len(term) <= 40:
+                raise ValueError('Type at least 2 characters of the red tag ID.')
+            pattern = '%' + term.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'
+            rows = db.execute("SELECT * FROM redtag_findings WHERE red_tag_id LIKE ? ESCAPE '!' ORDER BY finding_date DESC,id DESC LIMIT 30", (pattern,)).fetchall()
         elif path == '/api/red-tags/print' and 'id' in query:
             # One tag, from its detail panel.
             if not re.fullmatch(r'\d{1,12}', query['id'][0]): raise ValueError('Choose a valid red tag.')
@@ -196,9 +223,12 @@ def get(h, db, path, user):
             if not 0 <= (date.fromisoformat(end) - date.fromisoformat(start)).days <= 45:
                 raise ValueError('Choose a date range of up to 45 days.')
             rows = db.execute('SELECT * FROM redtag_findings WHERE finding_date BETWEEN ? AND ? ORDER BY finding_date,id LIMIT 1000', (start, end)).fetchall()
-        elif path == '/api/red-tags' and query.get('view', [''])[0] in ('active', 'history'):
-            condition = "IN" if query['view'][0] == 'history' else "NOT IN"
-            rows = db.execute(f"SELECT * FROM redtag_findings WHERE status {condition} ('Resolved','Closed') ORDER BY finding_date DESC,id DESC LIMIT 500").fetchall()
+        elif path in ('/api/red-tags', '/api/red-tags/export') and query.get('view') == ['history']:
+            # History is every red tag, open and closed, newest first.
+            rows = db.execute('SELECT * FROM redtag_findings ORDER BY finding_date DESC,id DESC LIMIT ?',
+                              (5000 if path.endswith('/export') else 500,)).fetchall()
+        elif path == '/api/red-tags' and query.get('view') == ['active']:
+            rows = db.execute("SELECT * FROM redtag_findings WHERE status NOT IN ('Resolved','Closed') ORDER BY finding_date DESC,id DESC LIMIT 500").fetchall()
         else:
             rows = db.execute('SELECT * FROM redtag_findings WHERE finding_date=? ORDER BY id', (day,)).fetchall()
         rows = [row for row in rows if can_view(row, user)]
@@ -219,7 +249,8 @@ def get(h, db, path, user):
                           datetime.fromtimestamp(r['printed_at'], TZ).isoformat() if r['printed_at'] else '', r['printed_by'] or '']
                 # Prevent uploaded/user-entered text from becoming spreadsheet formulas.
                 writer.writerow(["'" + str(v) if str(v).lstrip().startswith(('=', '+', '-', '@')) else v for v in values])
-            send_bytes(h, ('\ufeff' + output.getvalue()).encode('utf-8'), 'text/csv; charset=utf-8', 'genba-' + day + '.csv')
+            send_bytes(h, ('\ufeff' + output.getvalue()).encode('utf-8'), 'text/csv; charset=utf-8',
+                       'red-tags-history.csv' if query.get('view') == ['history'] else 'genba-' + day + '.csv')
         else:
             h.send_json(200, dict(date=day, findings=listed(db, rows)))
     except ValueError as error:
@@ -316,6 +347,13 @@ def change(h, db, path, method, data, user):
             db.commit()
             h.send_json(200, dict(ok=True))
             return
+        details = re.fullmatch(r'/api/red-tags/(\d+)/details', path)
+        if method == 'PATCH' and details:
+            if user['role'] not in ('admin', 'executive'):
+                h.error_json(403, 'Only Executives and Administrators can edit red tag details.')
+                return
+            edit_details(h, db, int(details[1]), data, user)
+            return
         match = re.fullmatch(r'/api/red-tags/(\d+)', path)
         if method == 'PATCH' and match:
             db.execute('BEGIN IMMEDIATE')
@@ -351,6 +389,50 @@ def change(h, db, path, method, data, user):
         h.error_json(404, 'Not found.')
     except (ValueError, TypeError, binascii.Error) as error:
         h.error_json(400, str(error))
+
+EDITABLE = [('finding_date', 'date', 10), ('section', 'section', 100), ('pic', 'PIC', 80), ('machine', 'machine / equipment', 200),
+            ('type_of_stop', 'type of stop', 100), ('rank', 'rank', 100), ('hazard', 'hazard', 4000), ('recommendation', 'recommendation', 4000)]
+
+
+def edit_details(h, db, finding_id, data, user):
+    """Executives correct a red tag's details. The tag ID, photo and status stay; the change is logged in its history."""
+    db.execute('BEGIN IMMEDIATE')
+    row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (finding_id,)).fetchone()
+    if not row:
+        h.error_json(404, 'Finding not found.')
+        return
+    if type(data.get('revision')) is not int or data['revision'] != row['revision']:
+        h.error_json(409, 'This red tag changed. Reopen it before editing.')
+        return
+    clean = {}
+    for key, label, maximum in EDITABLE:
+        value = data.get(key)
+        if key == 'finding_date':
+            clean[key] = date_key(value)
+            continue
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= maximum:
+            raise ValueError('Fill in ' + label + ' (up to ' + format(maximum, ',') + ' characters).')
+        clean[key] = value.strip()
+    moved = (clean['section'], clean['pic']) != (row['section'], row['pic'])
+    if moved and not any(s['name'] == clean['section'] and clean['pic'] in s['pics'] for s in settings(db)['sections']):
+        raise ValueError('Select a current section and one of its PICs.')
+    changed = [(key, label) for key, label, _ in EDITABLE if clean[key] != row[key]]
+    if not changed:
+        raise ValueError('Nothing changed.')
+    assignee = row['assigned_user_id']
+    if moved and row['status'] not in ('Resolved', 'Closed'):
+        linked = db.execute('SELECT user_id FROM redtag_pic_accounts WHERE section=? AND pic=?', (clean['section'], clean['pic'])).fetchone()
+        assignee = linked['user_id'] if linked else None
+    db.execute('UPDATE redtag_findings SET ' + ','.join(k + '=?' for k in clean) + ',assigned_user_id=?,revision=revision+1 WHERE id=?',
+               (*clean.values(), assignee, finding_id))
+    short = lambda v: v if len(v) <= 60 else v[:57] + '...'
+    parts = [label[0].upper() + label[1:] + (' updated' if key in ('hazard', 'recommendation') else ': ' + short(row[key]) + ' to ' + short(clean[key]))
+             for key, label in changed]
+    db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at) VALUES(?,?,?,?,?)',
+               (finding_id, user['display_name'], row['status'], 'Details edited. ' + '. '.join(parts) + '.', int(time.time())))
+    db.commit()
+    h.send_json(200, dict(finding=finding(db.execute('SELECT * FROM redtag_findings WHERE id=?', (finding_id,)).fetchone())))
+
 
 def create(h, db, data, user):
     request_key = data.get('request_key')
@@ -445,7 +527,7 @@ def print_html(rows, day, link=None, embedded=False):
     sheets = ['<section class="genba-print-sheet">' + ''.join(cards[start:start+6]) + '</section>'
               for start in range(0, len(cards), 6)]
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Safety genba · ' + esc(day) + '</title><link rel="stylesheet" href="/redtag.css?v=20261204-popup1"></head><body class="genba-print' + (' is-embedded' if embedded else '') + '">'
+            '<title>Safety genba · ' + esc(day) + '</title><link rel="stylesheet" href="/redtag.css?v=20261204-popup1"></head><body class="genba-print' + (' is-embedded' if embedded else '') + '" data-tag-ids="' + ','.join(str(r['id']) for r in rows) + '">'
             '<div class="genba-print-toolbar"><div class="genba-print-toolbar-heading"><h1>Safety genba findings · ' + esc(day) + '</h1>'
             '<button id="genbaPrintButton" type="button"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6z"/><path d="M17 11h1"/></svg>Print / Save PDF</button></div><p>' + str(len(rows)) +
             ' finding(s). Print on A4 at 100% / actual size, with browser headers and footers turned off.</p></div>' +

@@ -95,7 +95,15 @@
  .genba-print-media,.genba-photo,.genba-print-footer{break-inside:avoid}
 }
 
-.genba-delete-button{min-height:48px;padding:12px 16px;border:1px solid oklch(0.814 0.059 23.7);border-radius:9px;background:oklch(0.973 0.013 28.9);color:oklch(0.477 0.158 28.1);font:700 13px Arial,sans-serif;cursor:pointer}.genba-delete-button:hover{background:oklch(0.93 0.031 30.2)}.genba-delete-button:focus-visible{outline:3px solid oklch(0.52 0.161 28.5);outline-offset:3px}.genba-delete-button:disabled{opacity:.6;cursor:wait}
+.genba-delete-button{min-height:48px;padding:12px 16px;border:1px solid oklch(0.814 0.059 23.7);border-radius:9px;background:oklch(0.973 0.013 28.9);color:oklch(0.477 0.158 28.1);font:inherit;font-weight:700;font-size:14px;cursor:pointer}.genba-delete-button:hover{background:oklch(0.93 0.031 30.2)}.genba-delete-button:focus-visible{outline:3px solid oklch(0.52 0.161 28.5);outline-offset:3px}.genba-delete-button:disabled{opacity:.6;cursor:wait}
 
 .genba-print.is-embedded{background:oklch(0.95 0.004 160)}.genba-print.is-embedded .genba-print-toolbar{display:none}.genba-print.is-embedded .genba-print-sheet:first-of-type{margin-top:16px}
 @media print{.genba-print.is-embedded{background:white}}
+/* Tag pop-up actions: Delete stands apart on the left; Edit and Close sit together on the right. */
+.modal-card:has(.genba-details) .genba-detail-actions{align-items:center}
+.modal-card:has(.genba-details) .genba-detail-actions>button{flex:0 0 auto;min-width:118px;padding:12px 20px}
+.genba-detail-actions #genbaDelete{margin-right:auto}
+@media(max-width:600px){.modal-card:has(.genba-details) .genba-detail-actions>button{flex:1 1 40%}.genba-detail-actions #genbaDelete{order:3;flex-basis:100%;margin-right:0}}
+/* Findings / History heading actions */
+.genba-heading-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.genba-heading-actions a{text-decoration:none}

@@ -46,8 +46,11 @@ async function renderGenba(quiet=false){
     if(quiet&&JSON.stringify(result.findings)===JSON.stringify(genbaRows))return;
     genbaSettings=config;genbaRows=result.findings;
     const rows=genbaInbox()&&!genbaShowCompleted?genbaRows.filter(r=>!['Resolved','Closed'].includes(r.status)):genbaRows;
-    const title=genbaInbox()?'Assigned to me':moduleView()==='history'?'Red Tag history':'Red Tag';
-    renderSafetyModuleContent(`<div class="page inner-page"><div class="page-heading genba-compact-heading"><div><h1>${title}</h1>${genbaInbox()?'<p>Cases assigned to you as PIC.</p>':''}</div><small class="genba-live-status" role="status">Live</small></div>${genbaInbox()?`<label class="genba-completed-toggle"><input id="genbaCompleted" type="checkbox" ${genbaShowCompleted?'checked':''}> Show completed</label>`:''}<div data-genba-records>${rows.length?genbaTable(rows):''}</div>${!rows.length?`<p class="category-empty">${genbaInbox()?'No cases assigned to you.':moduleView()==='history'?'No completed findings.':'No active findings.'}</p>`:''}</div>`);
+    const history=moduleView()==='history';
+    const title=genbaInbox()?'Assigned to me':history?'History':'Findings';
+    const lead=genbaInbox()?'Cases assigned to you as PIC.':history?'Every red tag, open and closed, newest first.':'Open and in-progress red tags from any date.';
+    const action=genbaInbox()?'':history?(genbaCommittee()?'':'<a class="secondary-button" href="/api/red-tags/export?view=history" download>Export CSV</a>'):'<a class="primary-button" href="#/red-tag?new=1">+ New red tag</a>';
+    renderSafetyModuleContent(`<div class="page inner-page"><div class="page-heading genba-compact-heading"><div><h1>${title}</h1><p>${lead}</p></div><div class="genba-heading-actions"><small class="genba-live-status" role="status">Live</small>${action}</div></div>${genbaInbox()?`<label class="genba-completed-toggle"><input id="genbaCompleted" type="checkbox" ${genbaShowCompleted?'checked':''}> Show completed</label>`:''}<div data-genba-records>${rows.length?genbaTable(rows):''}</div>${!rows.length?`<p class="category-empty">${genbaInbox()?'No cases assigned to you.':history?'No red tags yet.':'No open red tags. Everything is closed.'}</p>`:''}</div>`);
     SHEStats.bindEvidence(content.querySelector('[data-genba-records]'));
     document.getElementById('genbaCompleted')?.addEventListener('change',event=>{genbaShowCompleted=event.target.checked;renderGenba();});
     content.querySelectorAll('[data-genba-id]').forEach(button=>button.onclick=()=>genbaDetail(button.dataset.genbaId));
@@ -128,15 +131,59 @@ function genbaNew() {
     }catch(error){genbaError(error,form);}finally{button.disabled=false;}
   };
 }
+/* Executives correct a red tag's details (date, area, people, classification and wording). The tag ID,
+   photos and status stay; the server logs what changed in the action history. */
+async function genbaEditDetails(r) {
+  const route=currentRoute();
+  let config=genbaSettings;
+  try{if(!config)config=genbaSettings=await api('/api/red-tags/settings');}catch(error){genbaError(error,modalBody);return;}
+  if(currentRoute()!==route||modalBackdrop.hidden)return;
+  const option=(value,current,label=value)=>'<option value="'+escapeHtml(value)+'"'+(value===current?' selected':'')+'>'+escapeHtml(label)+'</option>';
+  const known=config.sections.some(s=>s.name===r.section);
+  const choices=(list,current)=>(list.some(([v])=>v===current)?'':option(current,current,current+' (current)'))+list.map(([v,t])=>option(v,current,v+' — '+t)).join('');
+  modalBody.innerHTML='<h2 id="modalTitle">Edit '+escapeHtml(r.red_tag_id)+'</h2>'
+    +(r.imported?'<p class="rt-source">'+RedTagTracker.stamp(r)+'<span>Imported from AppSheet. If this record is changed again in AppSheet, the next sync replaces these details.</span></p>':'')
+    +'<form id="genbaEditForm" class="genba-form stacked-form" novalidate><div class="genba-fields">'
+    +'<label>Date<input name="finding_date" type="date" value="'+escapeHtml(r.finding_date)+'" required></label>'
+    +'<label>Machine / Equipment<input name="machine" maxlength="200" required value="'+escapeHtml(r.machine)+'"></label>'
+    +'<label>Section<select name="section" required>'+(known?'':option(r.section,r.section,r.section+' (current)'))+config.sections.map(x=>option(x.name,r.section)).join('')+'</select></label>'
+    +'<label>PIC<select name="pic" required></select></label>'
+    +'<label>Type of stop<select name="type_of_stop" required>'+choices(genbaStops,r.type_of_stop)+'</select></label>'
+    +'<label>Rank<select name="rank" required>'+choices(genbaRanks,r.rank)+'</select></label></div>'
+    +'<label>Hazard identified<textarea name="hazard" maxlength="4000" rows="3" required>'+escapeHtml(r.hazard)+'</textarea></label>'
+    +'<label>Recommendation<textarea name="recommendation" maxlength="4000" rows="3" required>'+escapeHtml(r.recommendation)+'</textarea></label>'
+    +'<p class="field-hint">The tag ID, photos and status stay the same. The change is recorded in the action history.</p>'
+    +'<p class="form-error" data-genba-error hidden></p>'
+    +'<div class="modal-actions"><button type="button" class="secondary-button" id="genbaEditCancel">Cancel</button><button type="submit" class="primary-button">Save details</button></div></form>';
+  const form=document.getElementById('genbaEditForm'),section=form.elements.section,pic=form.elements.pic;
+  const pics=()=>{const found=config.sections.find(x=>x.name===section.value);const list=found?found.pics:[];const keep=section.value===r.section&&!list.includes(r.pic);
+    pic.innerHTML=(keep?option(r.pic,r.pic,r.pic+' (current)'):'')+list.map(p=>option(p,section.value===r.section?r.pic:'')).join('');};
+  section.onchange=pics;pics();
+  form.elements.finding_date.focus();
+  document.getElementById('genbaEditCancel').onclick=()=>genbaDetail(r.id);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('[type=submit]');if(form.dataset.sending)return;
+    const data=Object.fromEntries(new FormData(form));
+    const empty=[...form.elements].find(el=>el.required&&!String(el.value).trim());
+    if(empty){empty.focus();genbaError(new Error('Fill in every field before saving.'),form);return;}
+    form.dataset.sending='1';button.disabled=true;button.textContent='Saving…';
+    try{
+      await api('/api/red-tags/'+r.id+'/details','PATCH',{...data,revision:r.revision});
+      notify('Details saved: '+r.red_tag_id);
+      await genbaDetail(r.id);
+      refreshGenbaSource().catch(()=>{});
+    }catch(error){genbaError(error,form);delete form.dataset.sending;button.disabled=false;button.textContent='Save details';}
+  };
+}
+
 async function genbaDetail(id) {
   try {
     const route=currentRoute();const result=await api('/api/red-tags/'+id);if((!genbaRouteActive()&&!['red-tag-home','red-tag-dashboard','red-tag-monthly'].includes(currentRoute()))||currentRoute()!==route)return;const r=result.finding;
     const simplePIC=genbaInbox()&&!genbaManager();
     const canUpdate=(genbaManager()||r.user_id===currentUser.id||r.assigned_user_id===currentUser.id)&&(!simplePIC||!['Resolved','Closed'].includes(r.status));
-    modalBody.innerHTML='<h2 id="modalTitle">'+escapeHtml(r.red_tag_id)+'</h2>'+(r.imported?'<p class="rt-source">'+RedTagTracker.stamp(r)+'<span>Imported from AppSheet'+(r.source?.synced_at?', last synced '+escapeHtml(new Date(r.source.synced_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})):'')+'. Changes made in AppSheet still update this tag.</span></p>':'')+'<img class="genba-detail-photo" src="/api/red-tags/'+r.id+'/photo" alt="Before picture"><dl class="genba-details">'+[['Date',r.finding_date],['Section',r.section],['Machine / Equipment',r.machine],['PIC',r.pic],['Type of stop',r.type_of_stop],['Rank',r.rank],['Status',r.status],['Issue by',r.issued_by],['Printed',r.printed_at?new Date(r.printed_at*1000).toLocaleDateString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric'})+(r.printed_by?' by '+r.printed_by:''):'Not yet']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+escapeHtml(v)+'</dd>').join('')+'</dl><h3>Hazard identified</h3><p class="genba-text">'+escapeHtml(r.hazard)+'</p><h3>Recommendation</h3><p class="genba-text">'+escapeHtml(r.recommendation)+'</p><h3>Action history</h3>'+result.updates.map(u=>'<div class="genba-update"><strong>'+escapeHtml(u.actor)+' · '+escapeHtml(u.status)+'</strong><small>'+escapeHtml(new Date(u.created_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}))+'</small><p class="genba-text">'+escapeHtml(u.note)+'</p>'+(u.has_after_photo?'<a href="/api/red-tags/'+r.id+'/updates/'+u.id+'/photo" target="_blank" rel="noopener"><img class="genba-detail-photo" src="/api/red-tags/'+r.id+'/updates/'+u.id+'/photo" alt="After picture"></a>':'')+'</div>').join('')+(!result.updates.length?'<p>No action updates yet.</p>':'')+(canUpdate?'<form id="genbaUpdate" class="stacked-form"><label>Status<select name="status">'+(genbaManager()?['Open','In progress','Action taken · awaiting review','Resolved','Closed']:['Open','In progress','Closed']).map(s=>'<option '+(s===r.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label><label>Action note<textarea name="note" maxlength="2000" rows="3" required></textarea></label><label>After picture<input name="after_photo" type="file" accept="image/jpeg,image/png,image/webp"><small>JPEG, PNG or WebP · up to 2 MB. Required when submitting an action for review.</small></label><p class="form-error" data-genba-error hidden></p><button type="submit" class="primary-button">Save action</button></form>':'')+'<div class="modal-actions"><a id="genbaPrintOne" class="secondary-button" href="/api/red-tags/print?id='+r.id+'" target="_blank" rel="noopener">Print this tag</a><button id="genbaPrinted" class="secondary-button">Confirm this finding printed</button><button id="genbaDetailClose" class="secondary-button">Close</button></div>';
+    modalBody.innerHTML='<h2 id="modalTitle">'+escapeHtml(r.red_tag_id)+'</h2>'+(r.imported?'<p class="rt-source">'+RedTagTracker.stamp(r)+'<span>Imported from AppSheet'+(r.source?.synced_at?', last synced '+escapeHtml(new Date(r.source.synced_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})):'')+'. Changes made in AppSheet still update this tag.</span></p>':'')+'<img class="genba-detail-photo" src="/api/red-tags/'+r.id+'/photo" alt="Before picture"><dl class="genba-details">'+[['Date',r.finding_date],['Section',r.section],['Machine / Equipment',r.machine],['PIC',r.pic],['Type of stop',r.type_of_stop],['Rank',r.rank],['Status',r.status],['Issue by',r.issued_by],['Printed',r.printed_at?new Date(r.printed_at*1000).toLocaleDateString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric'})+(r.printed_by?' by '+r.printed_by:''):'Not yet']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+escapeHtml(v)+'</dd>').join('')+'</dl><h3>Hazard identified</h3><p class="genba-text">'+escapeHtml(r.hazard)+'</p><h3>Recommendation</h3><p class="genba-text">'+escapeHtml(r.recommendation)+'</p><h3>Action history</h3>'+result.updates.map(u=>'<div class="genba-update"><strong>'+escapeHtml(u.actor)+' · '+escapeHtml(u.status)+'</strong><small>'+escapeHtml(new Date(u.created_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}))+'</small><p class="genba-text">'+escapeHtml(u.note)+'</p>'+(u.has_after_photo?'<a href="/api/red-tags/'+r.id+'/updates/'+u.id+'/photo" target="_blank" rel="noopener"><img class="genba-detail-photo" src="/api/red-tags/'+r.id+'/updates/'+u.id+'/photo" alt="After picture"></a>':'')+'</div>').join('')+(!result.updates.length?'<p>No action updates yet.</p>':'')+(canUpdate?'<form id="genbaUpdate" class="stacked-form"><label>Status<select name="status">'+(genbaManager()?['Open','In progress','Action taken · awaiting review','Resolved','Closed']:['Open','In progress','Closed']).map(s=>'<option '+(s===r.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label><label>Action note<textarea name="note" maxlength="2000" rows="3" required></textarea></label><label>After picture<input name="after_photo" type="file" accept="image/jpeg,image/png,image/webp"><small>JPEG, PNG or WebP · up to 2 MB. Required when submitting an action for review.</small></label><p class="form-error" data-genba-error hidden></p><button type="submit" class="primary-button">Save action</button></form>':'')+'<div class="modal-actions genba-detail-actions"><button id="genbaDetailClose" class="secondary-button">Close</button></div>';
     mountFindingWorkOrder(modalBody,'red-tag',r.id,modalBody.querySelector('.genba-details'));
-    if(genbaCommittee()||!isRedTagDesktop())modalBody.querySelector('#genbaPrinted')?.remove();
-    if(genbaCommittee())modalBody.querySelector('#genbaPrintOne')?.remove();
     if(simplePIC){
       const details=modalBody.querySelector('.genba-details');const disclosure=document.createElement('details');disclosure.className='genba-more-details';disclosure.innerHTML='<summary>Finding details</summary>';details.replaceWith(disclosure);disclosure.append(details);
       const actionForm=modalBody.querySelector('#genbaUpdate');
@@ -155,12 +202,12 @@ async function genbaDetail(id) {
           actionForm.photoReady.catch(error=>genbaError(error,actionForm));
         });
       }
-      modalBody.querySelector('#genbaPrinted')?.remove();modalBody.querySelector('#genbaPrintOne')?.remove();
     }
     modalBackdrop.hidden=false;
     document.getElementById('genbaDetailClose').onclick=closeModal;
     if(genbaManager()){
-      document.getElementById('genbaDetailClose').insertAdjacentHTML('beforebegin','<button type="button" id="genbaDelete" class="genba-delete-button">Delete red tag</button>');
+      document.getElementById('genbaDetailClose').insertAdjacentHTML('beforebegin','<button type="button" id="genbaDelete" class="genba-delete-button">Delete red tag</button><button type="button" id="genbaEdit" class="secondary-button">Edit details</button>');
+      document.getElementById('genbaEdit').onclick=()=>genbaEditDetails(r);
       document.getElementById('genbaDelete').onclick=async event=>{
         if(!window.confirm('Delete '+r.red_tag_id+' from '+r.section+'?\n\nThis permanently removes the finding, its photos and action history.'))return;
         const button=event.currentTarget,buttons=[...modalBackdrop.querySelectorAll('button')].map(node=>[node,node.disabled]);
@@ -176,7 +223,6 @@ async function genbaDetail(id) {
         finally{buttons.forEach(([node,disabled])=>node.disabled=disabled);button.textContent='Delete red tag';}
       };
     }
-    if(document.getElementById('genbaPrinted'))document.getElementById('genbaPrinted').onclick=async e=>{e.target.disabled=true;try{await api('/api/red-tags/printed','POST',{ids:[r.id]});notify('Printing confirmed.');await refreshGenbaSource();}catch(error){genbaError(error,modalBody);}finally{e.target.disabled=false;}};
     document.getElementById('genbaUpdate')?.addEventListener('submit',async e=>{
       e.preventDefault();const form=e.target,button=e.submitter||form.querySelector('[type=submit]');if(form.dataset.sending)return;form.dataset.sending='1';const originalLabel=button.textContent;form.querySelectorAll('[type=submit]').forEach(b=>b.disabled=true);button.textContent='Sending…';
       try{const data=Object.fromEntries(new FormData(form));if(e.submitter?.hasAttribute('data-save-progress'))data.status='In progress';const file=form.elements.after_photo.files[0];delete data.after_photo;delete data.after_gallery;if(simplePIC){await form.photoReady;if(form.afterPhotoData)data.after_photo=form.afterPhotoData;}else if(file)data.after_photo=await genbaReadPhoto(file);if(data.status==='Action taken · awaiting review'&&!data.after_photo)throw new Error('Add an after photo to send your completed action to SHE.');if(data.status==='Closed'&&!genbaManager()&&!data.after_photo)throw new Error('Add an after photo to close this red tag.');await api('/api/red-tags/'+r.id,'PATCH',{...data,revision:r.revision});if(simplePIC){try{localStorage.removeItem(form.draftKey);}catch{}}notify(data.status==='Closed'?'Red tag closed.':simplePIC?'Your action was saved.':'Action saved.');await genbaDetail(r.id);await refreshGenbaSource();}catch(error){genbaError(error,form);}finally{delete form.dataset.sending;form.querySelectorAll('[type=submit]').forEach(b=>b.disabled=false);button.textContent=originalLabel;}

@@ -358,9 +358,9 @@ input[type="checkbox"], input[type="radio"] { transition: none; }
   animation: ds-side-breathe 6s ease-in-out infinite;
 }
 .sidebar .brand-mark img { animation: ds-side-float 5s ease-in-out infinite !important; }
-/* icons react on hover; active accent bar pulses */
+/* icons grow slightly on hover (no tilt); active accent bar pulses */
 .nav-link svg:first-child { transition: transform var(--dur-base) var(--ease-out); }
-.nav-link:hover svg:first-child { transform: scale(1.18) rotate(-6deg); }
+.nav-link:hover svg:first-child { transform: scale(1.08); }
 .ds-nav-box::before { animation: ds-side-pulse 2.6s ease-in-out infinite; }
 
 @keyframes ds-side-flow { 0%,100% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } }

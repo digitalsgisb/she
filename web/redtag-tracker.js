@@ -1,6 +1,6 @@
 /* Red Tag overview: the same month calendar as patrol tracking, one tick per red tag,
    next to the follow-up list. Phones get the list only. Tags imported from AppSheet carry
-   a stamp. The print bar prints the tags of the chosen day. */
+   a stamp. Printing lives in its own Print tab; the print pop-up here is shared by it. */
 const RedTagTracker = (() => {
   const TZ = 'Asia/Kuala_Lumpur';
   const esc = value => escapeHtml(String(value ?? ''));
@@ -13,7 +13,6 @@ const RedTagTracker = (() => {
   /* Red Tag statuses fold into the patrol tracker's three hues. */
   const tone = status => closed(status) ? 'resolved' : status === 'Open' ? 'open' : 'action_taken';
   const short = status => status === 'Action taken · awaiting review' ? 'For review' : status;
-  const canPrint = () => currentUser?.role !== 'safety_committee';
   const view = {month: null, day: null, monthData: null, openData: null, root: null, busy: false, queued: false, snapshot: '', error: ''};
 
   const IMPORT_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>';
@@ -85,15 +84,8 @@ const RedTagTracker = (() => {
     return view.month.year === now.year && view.month.month === now.month;
   }
 
-  function tools() {
-    if (!canPrint()) return '';
-    const manager = ['admin', 'executive'].includes(currentUser?.role);
-    return `<div class="rt-tools"><label class="rt-print-date">Print tags for<input type="date" data-rt-print-date max="${today()}" value="${esc(genbaDate)}"></label>
-      <a class="primary-button" data-redtag-print target="_blank" rel="noopener">${icon('tag', 17)} Print tags</a><a class="secondary-button" data-redtag-export>Export CSV</a>
-      ${manager ? `<span class="rt-tools-end"><a class="secondary-button rt-desktop-only" href="#/red-tag-dashboard">Dashboard</a><button type="button" class="secondary-button rt-desktop-only" data-redtag-manage>Sections &amp; PICs</button></span>` : ''}</div>`;
-  }
   function frame() {
-    return `${tools()}<div class="pt rt"><div class="pt-cal"><div class="pt-cal-head"><button type="button" data-rt-month="-1" aria-label="Previous month">${icon('chevron', 18)}</button><h3 aria-live="polite"></h3><button type="button" data-rt-month="1" aria-label="Next month">${icon('chevron', 18)}</button></div>
+    return `<div class="pt rt"><div class="pt-cal"><div class="pt-cal-head"><button type="button" data-rt-month="-1" aria-label="Previous month">${icon('chevron', 18)}</button><h3 aria-live="polite"></h3><button type="button" data-rt-month="1" aria-label="Next month">${icon('chevron', 18)}</button></div>
       <div class="pt-cal-weekdays">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<abbr class="pt-weekday" title="${d}">${d[0]}</abbr>`).join('')}</div>
       <div class="pt-cal-viewport"><div class="pt-cal-grid"></div></div>
       <ul class="pt-legend"><li><i class="is-open"></i>Open</li><li><i class="is-action_taken"></i>In progress or for review</li><li><i class="is-resolved"></i>Closed</li></ul></div>
@@ -103,10 +95,9 @@ const RedTagTracker = (() => {
   function list() {
     if (view.day) {
       const items = (view.monthData || []).filter(r => r.finding_date === view.day);
-      const open = items.filter(r => !closed(r.status)).length, printed = items.filter(r => r.printed_at).length;
-      const note = items.length ? `${items.length} red ${items.length === 1 ? 'tag' : 'tags'}, ${open ? `${open} still open` : 'all closed'}. ${printed === items.length ? 'All printed.' : `${items.length - printed} not printed yet.`}` : 'No red tags were recorded on this day.';
-      const print = items.length && canPrint() ? `<a class="secondary-button" href="/api/red-tags/print?date=${esc(view.day)}" target="_blank" rel="noopener">Print this day</a>` : '';
-      return `<div class="pt-list-head"><div><h3>${esc(fmt(view.day, {weekday: 'long', day: 'numeric', month: 'long'}))}</h3><p>${note}</p></div><div class="rt-head-actions">${print}<button type="button" class="secondary-button" data-rt-day="">Show all open tags</button></div></div>${items.map(card).join('')}`;
+      const open = items.filter(r => !closed(r.status)).length;
+      const note = items.length ? `${items.length} red ${items.length === 1 ? 'tag' : 'tags'}, ${open ? `${open} still open` : 'all closed'}.` : 'No red tags were recorded on this day.';
+      return `<div class="pt-list-head"><div><h3>${esc(fmt(view.day, {weekday: 'long', day: 'numeric', month: 'long'}))}</h3><p>${note}</p></div><div class="rt-head-actions"><button type="button" class="secondary-button" data-rt-day="">Show all open tags</button></div></div>${items.map(card).join('')}`;
     }
     const items = (view.openData || []).slice().sort((a, b) => a.finding_date.localeCompare(b.finding_date) || a.id - b.id);
     const review = items.filter(r => r.status === 'Action taken · awaiting review').length;
@@ -120,14 +111,6 @@ const RedTagTracker = (() => {
   function ensureFrame() {
     if (view.root.querySelector(':scope > .rt')) return;
     view.root.innerHTML = frame();
-    syncTools();
-  }
-  function syncTools() {
-    const date = view.root.querySelector('[data-rt-print-date]');
-    if (!date) return;
-    date.value = genbaDate;
-    view.root.querySelector('[data-redtag-print]').href = '/api/red-tags/print?date=' + encodeURIComponent(genbaDate);
-    view.root.querySelector('[data-redtag-export]').href = '/api/red-tags/export?date=' + encodeURIComponent(genbaDate);
   }
 
   function drawCalendar({direction = 0, ticks = false} = {}) {
@@ -161,7 +144,7 @@ const RedTagTracker = (() => {
 
   function selectDay(key) {
     view.day = key && view.day !== key ? key : null;
-    if (view.day) { genbaDate = view.day; syncTools(); }
+    if (view.day) genbaDate = view.day;
     view.root.querySelectorAll('.pt-day[data-rt-day]').forEach(cell => cell.setAttribute('aria-pressed', String(cell.dataset.rtDay === view.day)));
     drawList(true);
     view.root.querySelector('.pt-list-head')?.scrollIntoView({block: 'nearest', behavior: moving() ? 'smooth' : 'auto'});
@@ -212,22 +195,16 @@ const RedTagTracker = (() => {
       const day = event.target.closest('[data-rt-day]');
       if (day) { selectDay(day.dataset.rtDay); return; }
       const open = event.target.closest('[data-genba-id]');
-      if (open) { genbaDetail(open.dataset.genbaId); return; }
-      const manage = event.target.closest('[data-redtag-manage]');
-      if (manage) openSections(manage);
-    });
-    root.addEventListener('change', event => {
-      if (!event.target.matches('[data-rt-print-date]')) return;
-      if (event.target.value) genbaDate = event.target.value;
-      syncTools();
+      if (open) genbaDetail(open.dataset.genbaId);
     });
     return load({first: true});
   }
 
+  /* Sections & PICs, opened from the Overview header. */
   async function openSections(button) {
     button.disabled = true;
-    try { genbaSettings = await api('/api/red-tags/settings'); if (view.root?.isConnected) genbaMaster(); }
-    catch (error) { view.error = error.message; drawError(); }
+    try { genbaSettings = await api('/api/red-tags/settings'); genbaMaster(); }
+    catch (error) { notify(error.message); }
     finally { button.disabled = false; }
   }
 
@@ -246,7 +223,17 @@ const RedTagTracker = (() => {
     document.body.append(printer);
     const frame = printer.querySelector('iframe'), print = printer.querySelector('[data-rt-print-now]');
     frame.addEventListener('load', () => { print.disabled = !frame.getAttribute('src'); });
-    print.addEventListener('click', () => frame.contentWindow?.print());
+    /* Printing is the record: pressing Print marks the tags on the sheet as printed. Reprints just update the date. */
+    print.addEventListener('click', async () => {
+      const doc = frame.contentDocument, ids = (doc?.body?.dataset.tagIds || '').split(',').filter(Boolean).map(Number);
+      frame.contentWindow?.print();
+      if (!ids.length) return;
+      try {
+        await api('/api/red-tags/printed', 'POST', {ids});
+        notify(`${ids.length} red ${ids.length === 1 ? 'tag' : 'tags'} marked printed.`);
+        document.dispatchEvent(new CustomEvent('redtag:printed', {detail: {ids}}));
+      } catch (error) { notify(error.message); }
+    });
     printer.addEventListener('click', event => { if (event.target === printer || event.target.closest('[data-rt-print-close]')) printer.close(); });
     printer.addEventListener('close', () => { frame.removeAttribute('src'); print.disabled = true; });
     return printer;
@@ -255,7 +242,7 @@ const RedTagTracker = (() => {
     const dialog = printDialog(), url = new URL(href, location.origin);
     url.searchParams.set('embed', '1');
     const day = url.searchParams.get('date');
-    dialog.querySelector('#rtPrinterTitle').textContent = title || (day ? `Red tags for ${fmt(day, {weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'})}` : 'Print red tag');
+    dialog.querySelector('#rtPrinterTitle').textContent = title || (day ? `Red tags for ${fmt(day, {weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'})}` : 'Print red tags');
     dialog.querySelector('iframe').src = url.pathname + url.search;
     if (!dialog.open) dialog.showModal();
   }
@@ -263,9 +250,8 @@ const RedTagTracker = (() => {
     const link = event.target.closest('a[href^="/api/red-tags/print"]');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    const tag = link.closest('.modal-card, #modalBody')?.querySelector('#modalTitle')?.textContent;
-    openPrint(link.getAttribute('href'), link.id === 'genbaPrintOne' && tag ? `Print ${tag}` : '');
+    openPrint(link.getAttribute('href'), link.dataset.printTitle || '');
   });
 
-  return {mount, refresh, stamp};
+  return {mount, refresh, stamp, openPrint, openSections};
 })();

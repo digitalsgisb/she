@@ -429,6 +429,13 @@ def get(h, db, path):
     if path == '/api/reporting/forms' and user['role'] not in ('executive', 'admin'):
         h.error_json(403, 'Executive access required.')
         return
+    report_match = re.fullmatch(r'/api/reporting/reports/(\d+)(/photos/[0-2])?', path)
+    if report_match and user['role'] == 'safety_committee':
+        # Committee accounts open Air Leak reports only.
+        row = db.execute('SELECT snapshot_json FROM finding_reports WHERE id=?', (int(report_match[1]),)).fetchone()
+        if not row or json.loads(row['snapshot_json'])['group'] != 'air-leak':
+            h.error_json(404, 'Report not found.')
+            return
     if path == '/api/reporting/forms':
         h.send_json(200, dict(forms=forms(db)))
     elif path == '/api/reporting/reports':

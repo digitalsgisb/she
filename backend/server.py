@@ -396,6 +396,9 @@ class Handler(BaseHTTPRequestHandler):
         if feature and feature not in allowed and not (feature == "red-tag" and "red-tag-pic" in allowed):
             self.error_json(403, "You do not have access to this feature.")
             return None
+        if user["role"] == "safety_committee" and not self.committee_allows():
+            self.error_json(403, "Safety Committee accounts can use Red Tag and Air Leak only.")
+            return None
         if admin and user["role"] not in ("admin", "executive"):
             self.error_json(HTTPStatus.FORBIDDEN, "Admin access required.")
             return None
@@ -531,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
         assets["/finding-detail.js"] = WEB / "finding-detail.js"
         assets.update({"/patrol-tracker.js": WEB / "patrol-tracker.js", "/patrol-tracker.css": WEB / "patrol-tracker.css",
                        "/redtag-tracker.js": WEB / "redtag-tracker.js", "/redtag-tracker.css": WEB / "redtag-tracker.css",
-                       "/redtag-monthly.js": WEB / "redtag-monthly.js", "/redtag-monthly.css": WEB / "redtag-monthly.css"})
+                       "/redtag-monthly.js": WEB / "redtag-monthly.js", "/redtag-print-page.js": WEB / "redtag-print-page.js", "/redtag-monthly.css": WEB / "redtag-monthly.css"})
         assets.update({"/glass.css": WEB / "glass.css", "/bottom-nav.js": WEB / "bottom-nav.js"})
         assets.update({"/design-system.css": WEB / "design-system.css", "/design-system.js": WEB / "design-system.js"})
         assets["/air-leak-ui.js"] = WEB / "air-leak-ui.js"
@@ -563,6 +566,10 @@ class Handler(BaseHTTPRequestHandler):
         self.security_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def committee_allows(self) -> bool:
+        with database() as db:
+            return access.committee_allows(urlsplit(self.path).path, self.command, db)
 
     def cmms_plant(self) -> str:
         return parse_qs(urlsplit(self.path).query).get("plant", ["port-klang"])[0]

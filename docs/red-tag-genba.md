@@ -86,6 +86,12 @@ Backend checks: `python -m unittest -v test_server test_reporting.ReportingTests
 
 Browser checks: install Playwright for development, then run `node test_genba_ui.cjs`. Optional `SHE_QA_BROWSER` selects an installed Chrome/Chromium executable; `SHE_QA_PYTHON` selects Python and `SHE_QA_PLAYWRIGHT` selects the Playwright package. Screenshots are written to the ignored `.qa-temp` directory. Production runs without these development dependencies. The PIC inbox shows the latest 500 assigned findings.
 
+## SSFM Finding Status board
+
+The morning-market board leads the Red Tag Dashboard and also has its own **Monthly status** tab under Red Tag. It follows the safety team's Excel sheet: open and closed red tags per section, then the DD, GEMBA date, Section, OPEN and CLOSE rows. Click a section to list its red tags and open any of them.
+
+Gemba runs every Tuesday. **DD (due date) is the same gemba next month**: findings from the 1st Tuesday are due on the 1st Tuesday of the next month, the 2nd on the 2nd, and so on. A 5th Tuesday falls back to the next month's last Tuesday. For example, 1/12/2026 is due 5/1/2027 and 29/12/2026 is due 26/1/2027. A section is marked past due when it still has open red tags after the DD of its earliest gemba.
+
 ## Executive statistics
 
 The main Dashboard has concise Red Tag and Environmental totals. Detailed statistics have their own routes under the automatically expanding Dashboards menu: Patrol Dashboard, Red Tag Dashboard, and Environmental Dashboard. The main dashboard has summaries for all three. Forms and action pages remain separate. Statistical endpoints are restricted to Executives/Admins with access to the relevant module. Regular committee users and PICs do not receive these chart datasets. Charts use the month, year, or all-date selection; statuses are current statuses of findings recorded during that period, not counts of closure events during the period. The backlog always covers all dates. All-date activity charts show the 12 months ending at the selected trend month. No data produces an empty chart and no invented completion percentage.

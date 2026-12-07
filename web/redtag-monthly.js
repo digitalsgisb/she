@@ -1,10 +1,9 @@
 /* SSFM Finding Status board for the morning market. Same structure as the team's Excel sheet:
    open (yellow) and closed (green) columns per section, then the gemba table with due dates
-   (gemba date + 28 days), gemba dates, sections, OPEN and CLOSE rows and totals.
+   (the matching gemba Tuesday next month), gemba dates, sections, OPEN and CLOSE rows and totals.
    Hovering or focusing a section lights its column in the chart and table and shows details. */
 const RedTagMonthly = (() => {
   const TZ = 'Asia/Kuala_Lumpur';
-  const DUE_DAYS = 28;
   const EASE = 'cubic-bezier(.65, 0, .35, 1)';
   const esc = value => escapeHtml(String(value ?? ''));
   const state = {month: null, timer: 0, data: null, direction: 0, picked: -1};
@@ -17,7 +16,15 @@ const RedTagMonthly = (() => {
   /* Table dates keep the template's d/m/yyyy; the year hides when the columns are too narrow to hold it. */
   const cell = key => { const [y, m, d] = key.split('-').map(Number); return `${d}/${m}<i class="ssfm-yr">/${y}</i>`; };
   const longDate = key => new Date(key + 'T00:00:00Z').toLocaleDateString('en-MY', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
-  const dueKey = key => { const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + DUE_DAYS); return d.toISOString().slice(0, 10); };
+  /* Gemba runs every Tuesday. A finding is due at the same gemba next month: the 1st Tuesday's
+     findings at next month's 1st Tuesday, the 2nd at the 2nd, and so on. A 5th Tuesday falls back
+     to next month's last Tuesday. 1/12/2026 (1st Tuesday) is due 5/1/2027. */
+  const dueKey = key => {
+    const [y, m, d] = key.split('-').map(Number), week = Math.ceil(d / 7);
+    const first = new Date(Date.UTC(y, m, 1)), offset = (2 - first.getUTCDay() + 7) % 7;
+    const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(), count = Math.floor((days - 1 - offset) / 7) + 1;
+    return new Date(Date.UTC(y, m, 1 + offset + 7 * (Math.min(week, count) - 1))).toISOString().slice(0, 10);
+  };
   /* A section is overdue when it still has open tags after the due date of its earliest gemba. */
   const overdue = c => c.open > 0 && c.dates.length > 0 && dueKey(c.dates[0]) < today();
   const rate = (closed, total) => total ? Math.round(closed / total * 100) : 0;
@@ -236,7 +243,7 @@ const RedTagMonthly = (() => {
     host.innerHTML = `<div class="ssfm-board${embedded ? ' is-embedded' : ''}"><div class="ssfm-toolbar"><div class="ssfm-month"><button type="button" class="ssfm-step" data-ssfm-prev aria-label="Previous month">${icon('chevron', 18)}</button><${title} data-ssfm-month aria-live="polite">${esc(monthName(state.month || thisMonth()))}</${title}><button type="button" class="ssfm-step" data-ssfm-next aria-label="Next month">${icon('chevron', 18)}</button></div>
       <span class="ssfm-updated" data-ssfm-updated></span><button type="button" class="primary-button ssfm-present" data-ssfm-present>Present full screen</button></div>
       <section class="ssfm-sheet" aria-busy="true">${SHEUI.skeleton('cards', 1, 'Loading the board')}</section>
-      <p class="ssfm-note">Counts red tags by gemba date. DD is the due date, ${DUE_DAYS} days after the gemba. Hover a section for details. The board refreshes every minute.</p>
+      <p class="ssfm-note">Counts red tags by gemba date. DD is the due date: the same gemba Tuesday next month. Hover a section for details. The board refreshes every minute.</p>
       <p class="form-error" role="alert" hidden></p></div>`;
     state.month = state.month || thisMonth();
     const root = host.querySelector('.ssfm-board');

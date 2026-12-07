@@ -197,7 +197,7 @@
   .ssfm-sheet { padding: 16px 14px; border-radius: 16px; }
   .ssfm-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ssfm-month h1, .ssfm-month h2 { font-size: 21px; }
-  .ssfm-present { width: 100%; }
+
   .ssfm-chart-box { overflow-x: auto; }
   .ssfm-chart { min-width: 640px; }
   .ssfm-tip { display: none; }

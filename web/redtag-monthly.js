@@ -23,6 +23,16 @@ const RedTagMonthly = (() => {
     const label = m => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-MY', {month: 'long', timeZone: 'UTC'});
     return [...years].map(([year, months]) => `<optgroup label="${year}">${months.map(m => `<option value="${m}"${m === selected ? ' selected' : ''}>${label(m)} ${year}</option>`).join('')}</optgroup>`).join('');
   };
+  /* Full screen shows the whole board; the toolbar icon flips between enter and exit. */
+  const EXPAND = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  const SHRINK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+  const syncPresent = () => document.querySelectorAll('[data-ssfm-present]').forEach(button => {
+    const on = Boolean(document.fullscreenElement);
+    button.innerHTML = on ? SHRINK : EXPAND;
+    button.setAttribute('aria-label', on ? 'Exit full screen' : 'Present full screen');
+    button.title = on ? 'Exit full screen' : 'Present full screen';
+  });
+  document.addEventListener('fullscreenchange', syncPresent);
   const dmy = key => { const [y, m, d] = key.split('-').map(Number); return `${d}/${m}/${y}`; };
   /* Table dates keep the template's d/m/yyyy; the year hides when the columns are too narrow to hold it. */
   const cell = key => { const [y, m, d] = key.split('-').map(Number); return `${d}/${m}<i class="ssfm-yr">/${y}</i>`; };
@@ -254,7 +264,7 @@ const RedTagMonthly = (() => {
   function mount(host, {embedded = false} = {}) {
     const title = embedded ? 'h2' : 'h1';
     host.innerHTML = `<div class="ssfm-board${embedded ? ' is-embedded' : ''}"><div class="ssfm-toolbar"><div class="ssfm-month"><button type="button" class="ssfm-step" data-ssfm-prev aria-label="Previous month">${icon('chevron', 18)}</button><${title} class="ssfm-month-title"><select class="ssfm-month-pick" data-ssfm-month aria-label="Choose a month">${monthOptions(state.month || thisMonth())}</select></${title}><button type="button" class="ssfm-step" data-ssfm-next aria-label="Next month">${icon('chevron', 18)}</button></div>
-      <span class="ssfm-updated" data-ssfm-updated></span><button type="button" class="primary-button ssfm-present" data-ssfm-present>Present full screen</button></div>
+      <span class="ssfm-updated" data-ssfm-updated></span><button type="button" class="ssfm-step ssfm-present" data-ssfm-present aria-label="Present full screen" title="Present full screen">${EXPAND}</button></div>
       <section class="ssfm-sheet" aria-busy="true">${SHEUI.skeleton('cards', 1, 'Loading the board')}</section>
       <p class="ssfm-note">Counts red tags by gemba date. DD is the due date: the same gemba Tuesday next month. Hover a section for details. The board refreshes every minute.</p>
       <p class="form-error" role="alert" hidden></p></div>`;

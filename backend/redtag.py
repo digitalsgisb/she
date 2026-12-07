@@ -70,6 +70,8 @@ def init(db):
         db.execute("UPDATE redtag_findings SET printed_at=NULL,printed_by=NULL WHERE printed_at IS NOT NULL AND printed_at<? "
                    "AND status NOT IN ('Resolved','Closed')", (OLD_QR_CUTOFF,))
         db.execute("INSERT INTO redtag_meta(key,value) VALUES('requeue_old_qr',?)", (str(int(time.time())),))
+    # Issue by names the account that raised the tag; AppSheet imports have none, so it stays blank.
+    db.execute("UPDATE redtag_findings SET issued_by='' WHERE issued_by='AppSheet' AND request_key LIKE 'appsheet-%'")
 
 def date_key(value):
     if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):

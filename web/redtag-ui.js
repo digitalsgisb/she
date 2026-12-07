@@ -11,12 +11,14 @@ const genbaField = (name,label,max=200) => '<label>'+label+'<input name="'+name+
 const genbaStops = [
   ['STOP 1','Caught by Machine'],['STOP 2','Caught by heavy object'],
   ['STOP 3','Contact with Moving vehicle'],['STOP 4','Fall from different height level'],
-  ['STOP 5','Electrocution'],['STOP 6','Fire, contact with sharp, hot object, etc.']
+  ['STOP 5','Electrocution'],['STOP 6','Fire, contact with sharp, hot object, etc.'],
+  ['5S','Housekeeping (sort, set in order, shine)']
 ];
 const genbaRanks = [
   ['A','Serious accident risk','May cause disability or permanent injury.'],
   ['B','Medical treatment risk','May cause injury requiring medical leave.'],
-  ['C','Minor injury risk','Light injury or unsafe condition with low severity.']
+  ['C','Minor injury risk','Light injury or unsafe condition with low severity.'],
+  ['5S','Housekeeping','A 5S issue with no direct injury risk.']
 ];
 function genbaClassification(name,label,choices) {
   return `<label>${label}<select name="${name}" required><option value="">Choose ${name==='rank'?'a rank':'a STOP type'}</option>${choices.map(([value,title])=>`<option value="${value}">${value} — ${title}</option>`).join('')}</select><small class="field-hint" data-classification-hint="${name}">${name==='rank'?'Choose the level of injury risk.':'Choose the hazard category.'}</small></label>`;

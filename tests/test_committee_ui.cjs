@@ -44,7 +44,7 @@ const {chromium}=require(process.env.SHE_QA_PLAYWRIGHT||'playwright');
 
  await page.locator('#genbaSection').selectOption('Macro');assert.deepEqual(await page.locator('#genbaPic option').allTextContents(),['Aman']);
  await page.locator('#genbaSection').selectOption('FG Store');assert.deepEqual(await page.locator('#genbaPic option').allTextContents(),['Fareez','Shahrul','Chandran']);
- assert.equal(await page.locator('[name=type_of_stop] option').count(),7);assert.equal(await page.locator('[name=rank] option').count(),4);
+ assert.equal(await page.locator('[name=type_of_stop] option').count(),8);assert.equal(await page.locator('[name=rank] option').count(),5);
  for(const width of [320,360,390,600]){
   await page.setViewportSize({width,height:844});
   const bounds=await page.locator('#genbaForm input,#genbaForm select,#genbaForm textarea').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right};}));

@@ -143,7 +143,7 @@ class ImportTests(unittest.TestCase):
         findings = self.request('/api/red-tags?date=2026-07-07', cookie=self.admin)[1]['findings']
         self.assertEqual([f['red_tag_id'] for f in findings], ['RT2607-002', 'RT2607-003'])
         open_tag, closed_tag = findings
-        self.assertEqual((open_tag['section'], open_tag['status'], open_tag['issued_by']), ('FG Store', 'Open', 'AppSheet'))
+        self.assertEqual((open_tag['section'], open_tag['status'], open_tag['issued_by']), ('FG Store', 'Open', ''))  # AppSheet rows have no issuing account
         self.assertEqual(open_tag['assigned_user_id'], self.pic_id)
         self.assertIsNotNone(open_tag['printed_at'])
         self.assertEqual(self.raw('/api/red-tags/%d/photo' % open_tag['id']), JPEG)

@@ -305,7 +305,7 @@ def import_rows(db, rows, photos_dir=None, dry_run=False):
             printed_at,printed_by,assigned_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (mapped['red_tag_id'], owner, mapped['finding_date'], mapped['section'], mapped['pic'], mapped['machine'],
              mapped['hazard'], mapped['type_of_stop'], mapped['rank'], mapped['recommendation'], mapped['status'],
-             ISSUER, photo, mime, request_key, digest, epoch(mapped['finding_date']), printed_at,
+             '', photo, mime, request_key, digest, epoch(mapped['finding_date']), printed_at,
              ISSUER if printed_at else None, assigned_user(db, mapped['section'], mapped['assignee'])))
         finding_id = cursor.lastrowid
         db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at) VALUES(?,?,?,?,?)',

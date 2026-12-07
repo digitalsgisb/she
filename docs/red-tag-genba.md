@@ -27,7 +27,7 @@ The workflow is **Open → In progress → Action taken · awaiting review → R
 
 ## Red Tag overview
 
-**Red Tag → Overview** shows a month calendar next to the follow-up list, the same layout as patrol tracking. Each red tag is a tick on its date: amber is Open, blue is In progress or waiting for SHE to verify, green is Resolved/Closed. The list shows every open tag, oldest first. Select a day to see all of that day's tags and how many are still open. Phones show the list without the calendar. The header has **New red tag**; Executives on desktop also get **Dashboard** and **Sections & PICs** there. Printing is not on the Overview: it has its own tab.
+**Red Tag → Overview** shows a month calendar next to the follow-up list, the same layout as patrol tracking. Each red tag is a tick on its date: amber is Open, blue is In progress or waiting for SHE to verify, green is Resolved/Closed. The list shows every open tag, newest first, grouped by month. Select a day to see all of that day's tags and how many are still open. Phones show the list without the calendar. The header has **New red tag**; Executives on desktop also get **Dashboard** and **Sections & PICs** there. Printing is not on the Overview: it has its own tab.
 
 The Red Tag tabs are **Overview**, **Findings** (open and in-progress tags from any date), **History** (every tag, open and closed, with **Export CSV**), **Monthly status**, **Print** and **Assigned to me**. Assigned to me is a PIC's list; Executives and Admins see it only when a PIC name in Sections & PICs is linked to their account.
 

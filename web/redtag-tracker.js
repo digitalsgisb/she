@@ -40,7 +40,7 @@ const RedTagTracker = (() => {
 
   /* Photo-first card: the before photo carries the tag ID like the printed tag, with the latest
      after photo tucked into its corner once a fix is sent. Tapping the photo opens the red tag. */
-  function card(r) {
+  function card(r, {date = false} = {}) {
     const t = tone(r.status);
     const update = !closed(r.status) && (['admin', 'executive'].includes(currentUser?.role) || r.user_id === currentUser?.id || r.assigned_user_id === currentUser?.id);
     const known = value => value && value !== 'Not recorded';
@@ -52,6 +52,7 @@ const RedTagTracker = (() => {
         ${r.after_url ? `<span class="rt-card-after"><img src="${esc(r.after_url)}" alt="" loading="lazy"><span>After</span></span>` : ''}
       </button>
       <div class="rt-card-body">
+        ${date ? `<p class="rt-card-date"><time datetime="${esc(r.finding_date)}">${esc(fmt(r.finding_date, {weekday: 'short', day: 'numeric', month: 'short'}))}</time></p>` : ''}
         <h4 class="rt-card-hazard">${esc(r.hazard)}</h4>
         <p class="rt-card-area">${esc(area || 'Area not recorded')}${known(r.pic) ? `<span>PIC ${esc(r.pic)}</span>` : ''}</p>
         ${known(r.recommendation) ? `<p class="rt-card-fix">${esc(r.recommendation)}</p>` : ''}
@@ -61,11 +62,13 @@ const RedTagTracker = (() => {
     </article>`;
   }
 
+  /* Open tags by month, newest first; each card carries its own date so a month fills the grid. */
   function groups(rows) {
-    const byDay = new Map();
-    rows.forEach(r => { if (!byDay.has(r.finding_date)) byDay.set(r.finding_date, []); byDay.get(r.finding_date).push(r); });
-    return [...byDay].map(([key, items]) => `<section class="pt-group"><header><h4>${esc(fmt(key, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}))}</h4><span>${items.length} ${items.length === 1 ? 'tag' : 'tags'}</span></header><div class="rt-cards">${items.map(card).join('')}</div></section>`).join('');
+    const byMonth = new Map();
+    rows.forEach(r => { const key = r.finding_date.slice(0, 7); if (!byMonth.has(key)) byMonth.set(key, []); byMonth.get(key).push(r); });
+    return [...byMonth].map(([key, items]) => `<section class="pt-group"><header><h4>${esc(fmt(key + '-01', {month: 'long', year: 'numeric'}))}</h4><span>${items.length} ${items.length === 1 ? 'tag' : 'tags'}</span></header><div class="rt-cards">${items.map(r => card(r, {date: true})).join('')}</div></section>`).join('');
   }
+
 
   function calendar() {
     const {year, month} = view.month;
@@ -110,9 +113,9 @@ const RedTagTracker = (() => {
       const note = items.length ? `${items.length} red ${items.length === 1 ? 'tag' : 'tags'}, ${open ? `${open} still open` : 'all closed'}.` : 'No red tags were recorded on this day.';
       return `<div class="pt-list-head"><div><h3>${esc(fmt(view.day, {weekday: 'long', day: 'numeric', month: 'long'}))}</h3><p>${note}</p></div><div class="rt-head-actions"><button type="button" class="secondary-button" data-rt-day="">Show all open tags</button></div></div><div class="rt-cards">${items.map(card).join('')}</div>`;
     }
-    const items = (view.openData || []).slice().sort((a, b) => a.finding_date.localeCompare(b.finding_date) || a.id - b.id);
+    const items = (view.openData || []).slice().sort((a, b) => b.finding_date.localeCompare(a.finding_date) || b.id - a.id);
     const review = items.filter(r => r.status === 'Action taken · awaiting review').length;
-    const note = items.length ? `${items.length} open ${items.length === 1 ? 'tag' : 'tags'}, oldest first${review ? `. ${review} waiting for SHE to verify` : ''}.` : 'Every red tag is closed.';
+    const note = items.length ? `${items.length} open ${items.length === 1 ? 'tag' : 'tags'}, newest first${review ? `. ${review} waiting for SHE to verify` : ''}.` : 'Every red tag is closed.';
     return `<div class="pt-list-head"><div><h3>Needs follow-up</h3><p>${note}</p></div></div>${items.length ? groups(items) : `<div class="pt-empty">${icon('check', 26)}<strong>All caught up</strong></div>`}`;
   }
 

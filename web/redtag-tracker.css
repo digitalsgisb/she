@@ -52,6 +52,7 @@
   background: oklch(0.6 0.13 155 / .92); color: #fff; font-size: 10.5px; font-weight: 800;
 }
 .rt-card-body { display: grid; gap: 6px; padding: 12px 14px 4px; }
+.rt-card-date { margin: 0 0 -4px; font-size: 12px; font-weight: 700; color: var(--pt-muted); font-variant-numeric: tabular-nums; }
 .rt-card-hazard {
   margin: 0; font: 800 16px/1.3 Manrope, Arial, sans-serif; letter-spacing: -.01em; color: var(--pt-ink);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;

@@ -12,6 +12,17 @@ const RedTagMonthly = (() => {
   const thisMonth = () => today().slice(0, 7);
   const shift = (month, by) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7); };
   const monthName = month => new Date(month + '-01T00:00:00Z').toLocaleDateString('en-MY', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+  /* The month picker lists this month back to January three years ago, newest first, grouped by year. */
+  const monthOptions = selected => {
+    const now = thisMonth(), first = (Number(now.slice(0, 4)) - 2) + '-01', years = new Map();
+    for (let m = now; m >= first; m = shift(m, -1)) {
+      if (!years.has(m.slice(0, 4))) years.set(m.slice(0, 4), []);
+      years.get(m.slice(0, 4)).push(m);
+    }
+    if (selected && (selected < first || selected > now)) years.set(selected.slice(0, 4), [selected, ...(years.get(selected.slice(0, 4)) || [])]);
+    const label = m => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-MY', {month: 'long', timeZone: 'UTC'});
+    return [...years].map(([year, months]) => `<optgroup label="${year}">${months.map(m => `<option value="${m}"${m === selected ? ' selected' : ''}>${label(m)} ${year}</option>`).join('')}</optgroup>`).join('');
+  };
   const dmy = key => { const [y, m, d] = key.split('-').map(Number); return `${d}/${m}/${y}`; };
   /* Table dates keep the template's d/m/yyyy; the year hides when the columns are too narrow to hold it. */
   const cell = key => { const [y, m, d] = key.split('-').map(Number); return `${d}/${m}<i class="ssfm-yr">/${y}</i>`; };
@@ -212,7 +223,9 @@ const RedTagMonthly = (() => {
     const room = 152 + n * 76, fit = () => grid.classList.toggle('is-compact', grid.parentElement.clientWidth < room);
     fit();
     if (window.ResizeObserver) { state.fit = new ResizeObserver(fit); state.fit.observe(grid.parentElement); }
-    root.querySelector('[data-ssfm-month]').textContent = monthName(state.month);
+    const pick = root.querySelector('[data-ssfm-month]');
+    if (![...pick.options].some(o => o.value === state.month)) pick.innerHTML = monthOptions(state.month);
+    pick.value = state.month;
     root.querySelector('[data-ssfm-next]').disabled = state.month >= thisMonth();
     root.querySelector('[data-ssfm-updated]').textContent = 'Updated ' + new Date().toLocaleTimeString('en-MY', {timeZone: TZ, hour: 'numeric', minute: '2-digit'});
     bindHover(root);
@@ -240,7 +253,7 @@ const RedTagMonthly = (() => {
      the Red Tag dashboard, where it is the main view. */
   function mount(host, {embedded = false} = {}) {
     const title = embedded ? 'h2' : 'h1';
-    host.innerHTML = `<div class="ssfm-board${embedded ? ' is-embedded' : ''}"><div class="ssfm-toolbar"><div class="ssfm-month"><button type="button" class="ssfm-step" data-ssfm-prev aria-label="Previous month">${icon('chevron', 18)}</button><${title} data-ssfm-month aria-live="polite">${esc(monthName(state.month || thisMonth()))}</${title}><button type="button" class="ssfm-step" data-ssfm-next aria-label="Next month">${icon('chevron', 18)}</button></div>
+    host.innerHTML = `<div class="ssfm-board${embedded ? ' is-embedded' : ''}"><div class="ssfm-toolbar"><div class="ssfm-month"><button type="button" class="ssfm-step" data-ssfm-prev aria-label="Previous month">${icon('chevron', 18)}</button><${title} class="ssfm-month-title"><select class="ssfm-month-pick" data-ssfm-month aria-label="Choose a month">${monthOptions(state.month || thisMonth())}</select></${title}><button type="button" class="ssfm-step" data-ssfm-next aria-label="Next month">${icon('chevron', 18)}</button></div>
       <span class="ssfm-updated" data-ssfm-updated></span><button type="button" class="primary-button ssfm-present" data-ssfm-present>Present full screen</button></div>
       <section class="ssfm-sheet" aria-busy="true">${SHEUI.skeleton('cards', 1, 'Loading the board')}</section>
       <p class="ssfm-note">Counts red tags by gemba date. DD is the due date: the same gemba Tuesday next month. Hover a section for details. The board refreshes every minute.</p>
@@ -250,6 +263,11 @@ const RedTagMonthly = (() => {
     const go = by => { state.month = shift(state.month, by); state.direction = by; state.picked = -1; load(root); };
     root.querySelector('[data-ssfm-prev]').onclick = () => go(-1);
     root.querySelector('[data-ssfm-next]').onclick = () => go(1);
+    root.querySelector('[data-ssfm-month]').onchange = event => {
+      const month = event.target.value;
+      if (month === state.month) return;
+      state.direction = month > state.month ? 1 : -1; state.month = month; state.picked = -1; load(root);
+    };
     root.querySelector('[data-ssfm-present]').onclick = () => {
       const sheet = root.querySelector('.ssfm-sheet');
       if (document.fullscreenElement) document.exitFullscreen(); else sheet.requestFullscreen?.().catch(() => {});

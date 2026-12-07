@@ -16,7 +16,8 @@ import re
 # Safety Committee accounts work on Red Tag and Air Leak only. Account and session endpoints are not
 # module APIs and stay open; every other module API is refused. Flood emergency pop-ups still reach them.
 MODULE_PREFIXES = ('/api/patrols', '/api/patrol-templates', '/api/cmms/', '/api/she-monitoring/', '/api/finding-orders/',
-                   '/api/flood-alerts', '/api/reporting/', '/api/workspace/', '/api/red-tags/statistics', '/api/users')
+                   '/api/flood-alerts', '/api/reporting/', '/api/workspace/', '/api/red-tags/statistics', '/api/users',
+                   '/api/safety-calendar')
 COMMITTEE_PATHS = re.compile(r'/api/reporting/(air-leak|submit|reports/\d+(/photos/[0-2])?)'
                              r'|/api/workspace/modules/(red-tag|air-leak)'
                              r'|/api/flood-alerts/notifications')  # flood emergency pop-ups reach everyone

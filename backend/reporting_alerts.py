@@ -143,12 +143,13 @@ def send_report(db_path, report_id):
         LOG.exception('SHE phone alert dispatch failed for report %s.', report_id)
 
 
-def send_push(db, message, *, flood=False):
+def send_push(db, message, *, flood=False, roles=('admin', 'executive')):
     row = db.execute('SELECT private_key FROM reporting_push_keys WHERE id=1').fetchone()
     if not row or webpush is None:
         return
     table = 'flood_push_subscriptions' if flood else 'reporting_push_subscriptions'
-    allowed = 'u.active=1' if flood else "u.active=1 AND u.role IN ('admin','executive')"
+    # Roles are fixed tuples from callers in this codebase, never user input.
+    allowed = 'u.active=1' if flood else "u.active=1 AND u.role IN (%s)" % ','.join(f"'{r}'" for r in roles if r in ('admin', 'executive'))
     subscriptions = db.execute(
         f'SELECT s.endpoint FROM {table} s JOIN users u ON u.id=s.user_id WHERE {allowed}'
     ).fetchall()

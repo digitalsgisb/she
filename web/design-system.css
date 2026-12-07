@@ -29,8 +29,11 @@
   --ds-skel-b: oklch(0.96 0.012 150);
 
   /* Motion */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  /* One easing for the whole app: ease-in-out, so motion starts and settles gently. The older
+     names stay as aliases so every existing transition picks it up. */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-out: var(--ease-in-out);
+  --ease-out-soft: var(--ease-in-out);
   --dur-fast: 140ms;
   --dur-base: 220ms;
   --dur-slow: 380ms;
@@ -455,14 +458,20 @@ input[type="checkbox"], input[type="radio"] { transition: none; }
 .media-shot.is-first { width: min(100%, 320px); aspect-ratio: 4 / 3; }
 .media-gallery:has(.media-shot:only-child) .media-shot.is-first { width: 100%; }
 
-/* iPhone date fields: Safari draws the date top-aligned in a taller box. Centre it and keep the
-   field the same height as the text fields beside it. Only iOS matches this query. */
+/* iPhone date fields: Safari draws the value at the top of the box, ignoring flex centring, so a
+   fixed 48px height leaves it top-aligned. Here the height comes from padding around one line of
+   text instead, which centres the value by construction (13 + 20 + 13 + border = 48px). It must beat
+   the per-form height rules, hence !important. Only iOS matches this query. The compact date bar keeps its own size. */
 @supports (-webkit-touch-callout: none) {
-  input[type="date"], input[type="month"], input[type="time"], input[type="datetime-local"] {
-    -webkit-appearance: none; appearance: none; display: flex; align-items: center; min-height: 48px; line-height: 1.25;
+  :is(input[type="date"], input[type="month"], input[type="time"], input[type="datetime-local"]):not(.committee-datebar input) {
+    -webkit-appearance: none; appearance: none; display: block;
+    height: auto !important; min-height: 0 !important; padding-top: 13px !important; padding-bottom: 13px !important; line-height: 20px !important;
   }
-  input[type="date"]::-webkit-date-and-time-value, input[type="month"]::-webkit-date-and-time-value,
-  input[type="time"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value {
-    margin: 0; min-height: 0; text-align: left; line-height: 1.25;
-  }
+  input::-webkit-date-and-time-value { display: block; margin: 0; min-height: 20px; line-height: 20px; text-align: left; }
+  input::-webkit-datetime-edit { padding: 0; line-height: 20px; }
 }
+
+/* Things the user just added arrive with a short ease-in-out pop; the rest stay still. */
+@keyframes ds-item-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+.media-tile.is-new { animation: ds-item-in var(--dur-base) var(--ease-in-out) both; }
+.media-error:not([hidden]) { animation: ds-fade var(--dur-base) var(--ease-in-out) both; }

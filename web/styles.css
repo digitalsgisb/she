@@ -466,7 +466,7 @@ body:has(.cmms-photo-viewer[open]){overflow:hidden}
 .patrol-field-notok{border-color:oklch(0.8 0.09 25)!important;box-shadow:0 0 0 3px oklch(0.94 0.03 25)}
 .patrol-notok-photo{margin-top:14px;padding:14px;border:2px dashed oklch(0.72 0.14 25);border-radius:12px;background:oklch(0.985 0.012 25)}
 .patrol-notok-photo.has-photo{border-style:solid;border-color:oklch(0.62 0.1 160);background:oklch(0.975 0.015 160)}
-.patrol-notok-photo.is-missing{animation:patrol-notok-shake .3s ease-out 2;border-color:oklch(0.58 0.2 25);background:oklch(0.96 0.03 25)}
+.patrol-notok-photo.is-missing{animation:patrol-notok-shake .3s var(--ease-in-out) 2;border-color:oklch(0.58 0.2 25);background:oklch(0.96 0.03 25)}
 @keyframes patrol-notok-shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 @media(prefers-reduced-motion:reduce){.patrol-notok-photo.is-missing{animation:none}}
 .patrol-notok-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;color:oklch(0.42 0.12 25)}
@@ -662,7 +662,7 @@ body:has(.cmms-photo-viewer[open]){overflow:hidden}
   to { transform: translateY(0); opacity: 1; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .flood-popup[open] { animation: flood-warning-enter .22s ease-out both; }
+  .flood-popup[open] { animation: flood-warning-enter .22s var(--ease-in-out) both; }
 }
 .flood-phone-settings [role="status"]:not(:empty) { margin-top: 10px; }
 @media (max-width: 480px) {

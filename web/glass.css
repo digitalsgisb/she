@@ -70,10 +70,10 @@
   .mobile-tabbar[data-minimized] .ds-tab-box { border-radius: 24px; }
   .mobile-tab span {
     display: block; max-height: 14px; overflow: hidden;
-    transition: max-height var(--glass-dur) var(--glass-ease), opacity .2s ease-out, filter .2s ease-out;
+    transition: max-height var(--glass-dur) var(--glass-ease), opacity .2s var(--ease-in-out), filter .2s var(--ease-in-out);
   }
   /* Labels fade into a 4px blur quickly, then fold on the bar's easing. */
-  .mobile-tab[data-minimized] span { max-height: 0; opacity: 0; filter: blur(4px); transition: max-height var(--glass-dur) var(--glass-ease), opacity .1s ease-in, filter .1s ease-in; }
+  .mobile-tab[data-minimized] span { max-height: 0; opacity: 0; filter: blur(4px); transition: max-height var(--glass-dur) var(--glass-ease), opacity .1s var(--ease-in-out), filter .1s var(--ease-in-out); }
   .mobile-tab:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -78,7 +78,7 @@ function genbaFindingGuide(form) {
   let step=0;
   const valid=index=>{const invalid=[...panels[index].querySelectorAll('input,select,textarea')].find(el=>!el.checkValidity());if(invalid){invalid.reportValidity();invalid.focus();return false;}return true;};
   const show=(index,focus=true)=>{
-    step=index;panels.forEach((panel,i)=>panel.hidden=i!==step);
+    if(focus)form.dataset.stepDir=index<step?'back':'forward';step=index;panels.forEach((panel,i)=>panel.hidden=i!==step);
     progress.querySelectorAll('[data-guide-dot]').forEach((node,i)=>{node.classList.toggle('current',i===step);node.classList.toggle('complete',i<step);if(i===step)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');});
     back.hidden=step===0;next.hidden=step===2;save.hidden=step!==2;cancel.hidden=step!==0;
     if(step===2)form.querySelector('.committee-recap').innerHTML=`<span>${icon('tag',18)} Ready for SHE follow-up</span><strong>${escapeHtml(form.elements.section.value)} · ${escapeHtml(form.elements.machine.value)}</strong><small>PIC: ${escapeHtml(form.elements.pic.value)}</small>`;
@@ -242,11 +242,11 @@ function genbaMaster() {
   const addSection=(s={name:'',pics:['']},focus=false)=>{const box=document.createElement('fieldset');box.className='rl-section';
     box.innerHTML='<div class="rl-section-head">'+input('data-section',s.name,'Section name',100,' placeholder="Section name"')+tools+'</div><ul class="rl-pics"></ul><button type="button" class="rl-link" data-rl-add-pic>+ Add PIC</button>';
     const list=box.querySelector('.rl-pics');s.pics.forEach(p=>list.append(picRow(p,links.get(JSON.stringify([s.name,p])))));
-    sectionsBox.append(box);if(focus)box.querySelector('[data-section]').focus();};
+    if(focus)box.classList.add('is-new');sectionsBox.append(box);if(focus)box.querySelector('[data-section]').focus();};
   const addRow=(kind,item={code:'',title:'',note:''},focus=false)=>{const li=document.createElement('li');li.className='rl-row'+(kind==='ranks'?' is-rank':'');
     li.innerHTML=input('data-code',item.code,'Code',20,' placeholder="Code"')+input('data-title',item.title,'Name',120,' placeholder="Name"')
       +(kind==='ranks'?'<input data-note value="'+escapeHtml(item.note||'')+'" aria-label="Description" maxlength="200" placeholder="Description (optional)">':'')+tools;
-    form.querySelector('[data-rl-list="'+kind+'"]').append(li);if(focus)li.querySelector('input').focus();};
+    if(focus)li.classList.add('is-new');form.querySelector('[data-rl-list="'+kind+'"]').append(li);if(focus)li.querySelector('input').focus();};
   config.sections.forEach(s=>addSection(s));config.stops.forEach(s=>addRow('stops',s));config.ranks.forEach(r=>addRow('ranks',r));
 
   const counts=()=>{form.closest('#modalBody').querySelector('[data-rl-count="sections"]').textContent=sectionsBox.children.length;
@@ -260,7 +260,7 @@ function genbaMaster() {
     const t=e.target.closest('button');if(!t)return;
     if(t.matches('[data-rl-add-section]'))addSection(undefined,true);
     else if(t.matches('[data-rl-add]'))addRow(t.dataset.rlAdd,undefined,true);
-    else if(t.matches('[data-rl-add-pic]')){const row=picRow('',null);t.previousElementSibling.append(row);row.querySelector('input').focus();}
+    else if(t.matches('[data-rl-add-pic]')){const row=picRow('',null);row.classList.add('is-new');t.previousElementSibling.append(row);row.querySelector('input').focus();}
     else if(t.matches('[data-rl-remove]')){const item=t.closest('.rl-pic,.rl-section,.rl-row');const list=item.parentElement;
       if(item.matches('.rl-pic')&&list.children.length===1)return genbaError(new Error('Each section needs at least one PIC. Remove the section instead.'),form);
       if(list.children.length===1)return genbaError(new Error('Keep at least one option in each list.'),form);item.remove();}

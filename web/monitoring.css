@@ -24,7 +24,7 @@
 .accident-register-page #accidentMonth{max-width:240px}
 
 /* Number of Environment: patrol items 17 (spillage) and 21 (Aedes / stagnant water). */
-.env-kpis .env-kpi{padding:22px;border:1px solid oklch(0.913 0.024 133.5);border-radius:14px;background:white;display:flex;flex-direction:column;gap:6px;text-align:left;font:inherit;cursor:pointer;transition:border-color .16s ease-out,box-shadow .16s ease-out}
+.env-kpis .env-kpi{padding:22px;border:1px solid oklch(0.913 0.024 133.5);border-radius:14px;background:white;display:flex;flex-direction:column;gap:6px;text-align:left;font:inherit;cursor:pointer;transition:border-color .16s var(--ease-in-out),box-shadow .16s var(--ease-in-out)}
 .env-kpis .env-kpi:hover{border-color:oklch(0.82 0.04 160)}
 .env-kpis .env-kpi[aria-pressed="true"]{border-color:oklch(0.504 0.086 168.2);box-shadow:0 0 0 2px oklch(0.504 0.086 168.2 / .18)}
 .env-kpis .env-kpi span{display:flex;align-items:center;gap:7px}
@@ -39,7 +39,7 @@
 .env-month-chart{display:grid;grid-template-columns:repeat(12,minmax(52px,1fr));gap:6px;min-width:680px;margin-top:24px}
 .env-month-group{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0}
 .env-bar-pair{display:grid;grid-template-columns:1fr 1fr;gap:0;width:min(100%,60px);margin-inline:auto;border-bottom:1px solid oklch(0.907 0.017 162.7)}
-.env-bar{display:grid;grid-template-rows:auto 150px;gap:4px;justify-items:center;padding:4px 0 0;border:0;border-radius:0;background:none;color:oklch(0.413 0.055 172.4);font:inherit;font-size:12px;cursor:pointer;transition:opacity .16s ease-out,background .16s ease-out}
+.env-bar{display:grid;grid-template-rows:auto 150px;gap:4px;justify-items:center;padding:4px 0 0;border:0;border-radius:0;background:none;color:oklch(0.413 0.055 172.4);font:inherit;font-size:12px;cursor:pointer;transition:opacity .16s var(--ease-in-out),background .16s var(--ease-in-out)}
 .env-bar strong{font-weight:700}
 .env-bar-track{display:flex;align-items:flex-end;justify-content:center;width:100%}
 .env-bar-track svg{display:block;width:100%;height:100%}
@@ -58,7 +58,7 @@
 
 /* Month cross-filter on monitoring charts (accident, Hiyari). */
 .monitor-month-chart.has-selection .monitor-month-point:not([aria-pressed="true"]){opacity:.38}
-.monitor-month-chart .monitor-month-point{border-radius:8px;transition:opacity .16s ease-out,background .16s ease-out}
+.monitor-month-chart .monitor-month-point{border-radius:8px;transition:opacity .16s var(--ease-in-out),background .16s var(--ease-in-out)}
 .monitor-month-chart .monitor-month-point[aria-pressed="true"]{background:oklch(0.967 0.009 161.4)}
 .monitor-month-chart .monitor-month-point[aria-pressed="true"]>span:last-child{font-weight:800}
 .monitor-table.has-month-focus .is-month-focus{background:oklch(0.955 0.02 162);font-weight:700}

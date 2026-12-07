@@ -35,7 +35,7 @@ const SHEMediaPicker = (() => {
   const videoMime = file => file.type || (/\.mov$/i.test(file.name) ? 'video/quicktime' : /\.mp4$/i.test(file.name) ? 'video/mp4' : '');
 
   function mount(host, {label = 'Photos and video', required = false, requiredMessage = 'Add at least one photo.', onChange = () => {}} = {}) {
-    const state = {photos: [], video: null, pending: new Set()};
+    const state = {photos: [], video: null, pending: new Set(), fresh: new Set()};
     host.classList.add('media-picker');
     host.innerHTML = `<div class="media-head"><span class="media-label">${esc(label)}</span><span class="media-count" aria-live="polite"></span></div>
       <ul class="media-tiles" role="list"></ul>
@@ -51,9 +51,9 @@ const SHEMediaPicker = (() => {
     const fail = message => { error.textContent = message; error.hidden = !message; };
 
     function draw() {
-      tiles.innerHTML = state.photos.map((photo, i) => `<li class="media-tile${i === 0 ? ' is-cover' : ''}"><img src="${esc(photo)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="media-badge">Cover</span>' : ''}<button type="button" class="media-remove" data-remove-photo="${i}" aria-label="Remove photo ${i + 1}">${ICONS.remove}</button></li>`).join('')
+      tiles.innerHTML = state.photos.map((photo, i) => `<li class="media-tile${i === 0 ? ' is-cover' : ''}${state.fresh.has(photo) ? ' is-new' : ''}"><img src="${esc(photo)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="media-badge">Cover</span>' : ''}<button type="button" class="media-remove" data-remove-photo="${i}" aria-label="Remove photo ${i + 1}">${ICONS.remove}</button></li>`).join('')
         + [...state.pending].map(() => '<li class="media-tile is-loading" aria-label="Preparing photo"><span></span></li>').join('')
-        + (state.video ? `<li class="media-tile is-video"><video src="${esc(state.video.url)}" muted playsinline preload="metadata"></video><span class="media-badge">${ICONS.video}${esc(clock(state.video.seconds))}</span><button type="button" class="media-remove" data-remove-video aria-label="Remove video">${ICONS.remove}</button></li>` : '');
+        + (state.video ? `<li class="media-tile is-video${state.fresh.has(state.video.url) ? ' is-new' : ''}"><video src="${esc(state.video.url)}" muted playsinline preload="metadata"></video><span class="media-badge">${ICONS.video}${esc(clock(state.video.seconds))}</span><button type="button" class="media-remove" data-remove-video aria-label="Remove video">${ICONS.remove}</button></li>` : '');
       const full = state.photos.length + state.pending.size >= MAX_PHOTOS;
       host.querySelector('[data-media-camera]').disabled = full; host.querySelector('[data-media-gallery]').disabled = full;
       host.querySelector('[data-media-video]').disabled = Boolean(state.video);
@@ -62,6 +62,7 @@ const SHEMediaPicker = (() => {
       check.value = state.photos.length ? 'ok' : '';
       check.setCustomValidity(required && !state.photos.length ? requiredMessage : '');
       tiles.hidden = !tiles.children.length;
+      state.fresh.clear();
     }
 
     async function addPhotos(files) {
@@ -70,7 +71,7 @@ const SHEMediaPicker = (() => {
       if (files.length > room) fail(room ? `Only ${room} more photo${room === 1 ? '' : 's'} can be added. The first ${room} were kept.` : 'Five photos is the limit. Remove one to add another.');
       await Promise.all(files.slice(0, Math.max(0, room)).map(async file => {
         const token = {}; state.pending.add(token); draw();
-        try { const photo = await shrink(file); state.photos.push(photo); }
+        try { const photo = await shrink(file); state.photos.push(photo); state.fresh.add(photo); }
         catch (e) { fail(e.message); }
         finally { state.pending.delete(token); draw(); onChange(); }
       }));
@@ -83,7 +84,7 @@ const SHEMediaPicker = (() => {
       if (file.size > VIDEO_BYTES) return fail('That video is over 25 MB. Record a shorter clip, about 30 seconds.');
       const url = URL.createObjectURL(file), seconds = await duration(url);
       if (seconds > VIDEO_SECONDS + 1) { URL.revokeObjectURL(url); return fail(`That video is ${clock(seconds)} long. Keep it to ${VIDEO_SECONDS} seconds.`); }
-      state.video = {file, url, seconds, mime}; draw(); onChange();
+      state.video = {file, url, seconds, mime}; state.fresh.add(url); draw(); onChange();
     }
 
     host.addEventListener('change', event => {

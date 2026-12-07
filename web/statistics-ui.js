@@ -138,7 +138,7 @@ const SHEStats = (() => {
   }
   const views=new Map();
   function rememberView(kind,target,selection){views.set(kind,{selection:{...selection},tab:target.dataset.activeStatisticsTab||'overview',data:target.statsData,user_id:currentUser.id});}
-  function animatePanel(panel){if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;panel.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.2,.7,.2,1)'});}
+  function animatePanel(panel){if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;panel.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.65,0,.35,1)'});}
 
   function bindTabs(body,target) {
     const tabs=[...body.querySelectorAll('[data-stat-tab]')];

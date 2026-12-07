@@ -19,18 +19,65 @@
 .patrol-home-hero .rt-hero-tools .secondary-button:hover { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .45); }
 .patrol-home-hero .rt-hero-tools .secondary-button:focus-visible { outline: 3px solid #cfe9a8; outline-offset: 2px; }
 
-/* Card details */
-.rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; }
-.rt-id { font-size: 13px; font-weight: 800; letter-spacing: .01em; font-variant-numeric: tabular-nums; color: var(--pt-ink); margin-right: 2px; }
+/* Follow-up cards: photo first, like the walk itself. The tag ID sits on the photo as a small
+   hang tag (punched hole, red edge) so the card reads as the physical red tag it stands for. */
+.rt-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(232px, 100%), 1fr)); gap: 12px; }
+.rt-card {
+  display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  background: var(--pt-surface); border: 1px solid var(--pt-line); border-radius: 16px;
+  transition: border-color .3s var(--pt-ease), box-shadow .3s var(--pt-ease);
+}
+.rt-card:hover { border-color: oklch(0.86 0.03 155); box-shadow: 0 10px 26px oklch(0.33 0.045 168 / .09); }
+.rt-card-photo {
+  position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; overflow: hidden;
+  background: var(--pt-sunk); cursor: pointer;
+}
+.rt-card-photo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rt-card-photo:focus-visible { outline: 3px solid oklch(0.8 0.08 160); outline-offset: -3px; }
+.rt-card-tag {
+  position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 10px 5px 8px; border-radius: 4px 8px 8px 4px; border-left: 4px solid oklch(0.55 0.2 27);
+  background: oklch(0.99 0.004 90); color: oklch(0.3 0.04 170);
+  font: 800 12.5px/1 Manrope, Arial, sans-serif; letter-spacing: .01em; font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px oklch(0.2 0.03 170 / .22);
+}
+.rt-card-tag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--pt-sunk); box-shadow: inset 0 1px 1px oklch(0.2 0.03 170 / .35); }
+.rt-card-after {
+  position: absolute; right: 10px; bottom: 10px; width: 30%; aspect-ratio: 1; overflow: hidden;
+  border: 3px solid #fff; border-radius: 10px; box-shadow: 0 4px 14px oklch(0.2 0.03 170 / .3); background: var(--pt-sunk);
+}
+.rt-card-after img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rt-card-after span {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 0 3px; text-align: center;
+  background: oklch(0.6 0.13 155 / .92); color: #fff; font-size: 10.5px; font-weight: 800;
+}
+.rt-card-body { display: grid; gap: 6px; padding: 12px 14px 4px; }
+.rt-card-hazard {
+  margin: 0; font: 800 16px/1.3 Manrope, Arial, sans-serif; letter-spacing: -.01em; color: var(--pt-ink);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.rt-card-area { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-size: 13px; color: var(--pt-muted); }
+.rt-card-area span { color: var(--pt-ink); font-weight: 600; }
+.rt-card-fix {
+  margin: 2px 0 0; padding-left: 10px; border-left: 2px solid var(--pt-line); font-size: 13px; line-height: 1.45; color: var(--pt-ink);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.rt-card-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0; }
+.rt-card-chips:empty { display: none; }
 .rt-chip {
   font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
-  color: var(--pt-ink); background: oklch(1 0 0 / .75); box-shadow: inset 0 0 0 1px var(--pt-line);
+  color: var(--pt-ink); background: var(--pt-sunk); box-shadow: inset 0 0 0 1px var(--pt-line);
 }
-.rt-hazard { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
-.rt-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; }
-.rt-meta div { display: flex; gap: 6px; min-width: 0; }
-.rt-meta dt { font-size: 12px; font-weight: 700; color: var(--pt-muted); }
-.rt-meta dd { margin: 0; font-size: 12.5px; color: var(--pt-ink); overflow-wrap: anywhere; }
+.rt-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding: 10px 14px 14px; }
+.rt-card-status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--pt-ink); }
+.rt-card-status::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.rt-card.is-open .rt-card-status { color: oklch(0.6 0.15 60); }
+.rt-card.is-action_taken .rt-card-status { color: var(--pt-progress); }
+.rt-card.is-resolved .rt-card-status { color: var(--pt-closed); }
+.rt-card-foot .primary-button, .rt-card-foot .secondary-button { min-height: 40px; padding: 8px 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .rt-card { transition: none; }
+}
 .rt-head-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
 .rt-head-actions a { text-decoration: none; }
 

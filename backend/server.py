@@ -299,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
     def send_json(self, status: int, payload: dict | list, extra_headers: dict[str, str] | None = None) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -326,7 +326,8 @@ class Handler(BaseHTTPRequestHandler):
             if urlsplit(self.path).path.startswith(('/api/patrol-templates', '/api/patrols')):
                 limit = 600_000
             if urlsplit(self.path).path.startswith(('/api/red-tags', '/api/public/red-tags/')):
-                limit = 3_000_000
+                # Up to five 2 MB photos and one 25 MB video, base64-encoded, plus the form fields.
+                limit = 48_000_000
             if urlsplit(self.path).path.startswith('/api/reporting/'):
                 limit = 9_000_000
             if urlsplit(self.path).path == '/api/reporting/submit':
@@ -534,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
         assets["/finding-detail.js"] = WEB / "finding-detail.js"
         assets.update({"/patrol-tracker.js": WEB / "patrol-tracker.js", "/patrol-tracker.css": WEB / "patrol-tracker.css",
                        "/redtag-tracker.js": WEB / "redtag-tracker.js", "/redtag-tracker.css": WEB / "redtag-tracker.css",
-                       "/redtag-monthly.js": WEB / "redtag-monthly.js", "/redtag-print-page.js": WEB / "redtag-print-page.js", "/redtag-monthly.css": WEB / "redtag-monthly.css"})
+                       "/redtag-monthly.js": WEB / "redtag-monthly.js", "/redtag-print-page.js": WEB / "redtag-print-page.js", "/media-picker.js": WEB / "media-picker.js", "/redtag-monthly.css": WEB / "redtag-monthly.css"})
         assets.update({"/glass.css": WEB / "glass.css", "/bottom-nav.js": WEB / "bottom-nav.js"})
         assets.update({"/design-system.css": WEB / "design-system.css", "/design-system.js": WEB / "design-system.js"})
         assets["/air-leak-ui.js"] = WEB / "air-leak-ui.js"

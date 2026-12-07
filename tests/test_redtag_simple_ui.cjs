@@ -60,7 +60,7 @@ const {chromium}=require(process.env.SHE_QA_PLAYWRIGHT||'playwright');
   assert((await desktop.locator('[data-redtag-print]').getAttribute('href')).includes('2026-11-03'));
   assert((await desktop.locator('[data-redtag-export]').getAttribute('href')).includes('2026-11-03'));
   await desktop.locator('[data-redtag-manage]').click();await desktop.locator('#genbaMasterForm').waitFor();
-  await desktop.getByRole('button',{name:'Save list',exact:true}).click();await desktop.locator('#genbaMasterForm').waitFor({state:'detached'});assert.equal(saved,1);
+  await desktop.getByRole('button',{name:'Save lists',exact:true}).click();await desktop.locator('#genbaMasterForm').waitFor({state:'detached'});assert.equal(saved,1);
   assert(await desktop.locator('.finding-module-home').isVisible());
   await desktop.evaluate(()=>scrollTo(0,0));await desktop.waitForTimeout(200);
   await desktop.screenshot({path:'.qa-temp/red-tag-simple-desktop.png',fullPage:true});

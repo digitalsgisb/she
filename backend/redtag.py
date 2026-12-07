@@ -27,6 +27,15 @@ DEFAULT_SECTIONS = [
 SSFM_COLUMNS = [('FG', ('FG Store',)), ('Mold/ CF Storage', ('Mould/Jig Storage', 'Mold/CF Storage', 'CF Storage')),
                 ('MF', ('Mini Forming',)), ('FC', ('Floor Carpet',)), ('RM', ('Roll Making',)), ('RMS', ('Raw Material Store',)),
                 ('MM', ('Mould Maker',)), ('MAINT', ('Maintenance',)), ('LM', ('Luggage Mat',)), ('CANTEEN', ('Canteen',)), ('MACRO', ('Macro',))]
+# Type of stop and Rank choices. Admins and executives edit them in Red tag lists; these are the starting lists.
+DEFAULT_STOPS = [dict(code='STOP 1', title='Caught by Machine'), dict(code='STOP 2', title='Caught by heavy object'),
+                 dict(code='STOP 3', title='Contact with Moving vehicle'), dict(code='STOP 4', title='Fall from different height level'),
+                 dict(code='STOP 5', title='Electrocution'), dict(code='STOP 6', title='Fire, contact with sharp, hot object, etc.'),
+                 dict(code='5S', title='Housekeeping (sort, set in order, shine)')]
+DEFAULT_RANKS = [dict(code='A', title='Serious accident risk', note='May cause disability or permanent injury.'),
+                 dict(code='B', title='Medical treatment risk', note='May cause injury requiring medical leave.'),
+                 dict(code='C', title='Minor injury risk', note='Light injury or unsafe condition with low severity.'),
+                 dict(code='5S', title='Housekeeping', note='A 5S issue with no direct injury risk.')]
 STATUSES = ('Open', 'In progress', 'Action taken · awaiting review', 'Resolved', 'Closed')
 
 OLD_QR_CUTOFF = int(datetime(2026, 12, 5, tzinfo=TZ).timestamp())
@@ -54,11 +63,20 @@ def init(db):
             id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL REFERENCES redtag_findings(id),
             actor TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL, created_at INTEGER NOT NULL);
     ''')
+    # Extra evidence beyond the cover photo (redtag_findings.photo) and each update's first after photo
+    # (redtag_updates.after_photo): more photos and one short video, for the finding (stage 'before')
+    # or for an update (stage 'after').
+    db.execute('''CREATE TABLE IF NOT EXISTS redtag_media (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL REFERENCES redtag_findings(id),
+        update_id INTEGER REFERENCES redtag_updates(id), stage TEXT NOT NULL, kind TEXT NOT NULL,
+        mime TEXT NOT NULL, data BLOB NOT NULL, position INTEGER NOT NULL, created_at INTEGER NOT NULL)''')
+    db.execute('CREATE INDEX IF NOT EXISTS redtag_media_finding ON redtag_media(finding_id,update_id,position)')
     db.execute('''CREATE TABLE IF NOT EXISTS redtag_pic_accounts (
         section TEXT NOT NULL, pic TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id),
         PRIMARY KEY(section,pic))''')
     for table, column, definition in [('redtag_findings', 'assigned_user_id', 'INTEGER REFERENCES users(id)'),
-                                      ('redtag_updates', 'after_photo', 'BLOB'), ('redtag_updates', 'after_mime', 'TEXT')]:
+                                      ('redtag_updates', 'after_photo', 'BLOB'), ('redtag_updates', 'after_mime', 'TEXT'),
+                                      ('redtag_settings', 'stops_json', 'TEXT'), ('redtag_settings', 'ranks_json', 'TEXT')]:
         if column not in {row['name'] for row in db.execute('PRAGMA table_info(' + table + ')')}:
             db.execute('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + definition)
     db.execute('INSERT OR IGNORE INTO redtag_settings(id,sections_json) VALUES(1,?)',
@@ -82,11 +100,31 @@ def date_key(value):
 def settings(db, user=None):
     row = db.execute('SELECT * FROM redtag_settings WHERE id=1').fetchone()
     result = dict(sections=json.loads(row['sections_json']), revision=row['revision'],
+                  stops=json.loads(row['stops_json']) if row['stops_json'] else DEFAULT_STOPS,
+                  ranks=json.loads(row['ranks_json']) if row['ranks_json'] else DEFAULT_RANKS,
                   assignments=[dict(r) for r in db.execute('SELECT * FROM redtag_pic_accounts')])
     if user and user['role'] in ('admin', 'executive'):
         result['accounts'] = [dict(id=u['id'], name=u['display_name'], username=u['username']) for u in db.execute('SELECT * FROM users WHERE active=1')
                               if set(access.features(u)) & {'red-tag', 'red-tag-pic'}]
     return result
+
+def choice_list(value, label, limit, with_note=False):
+    """A Type of stop or Rank list from Red tag lists: unique short codes, each with a title (and, for Rank, a note)."""
+    if not isinstance(value, list) or not 1 <= len(value) <= limit:
+        raise ValueError(f'Keep between 1 and {limit} {label} options.')
+    clean, codes = [], set()
+    for item in value:
+        if not isinstance(item, dict): raise ValueError(f'Invalid {label} option.')
+        code, title, note = item.get('code'), item.get('title'), item.get('note', '')
+        if not isinstance(code, str) or not 1 <= len(code.strip()) <= 20 or code.strip().casefold() in codes:
+            raise ValueError(f'Each {label} option needs a unique code of up to 20 characters.')
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
+            raise ValueError(f'Each {label} option needs a name of up to 120 characters.')
+        if not isinstance(note, str) or len(note.strip()) > 200:
+            raise ValueError(f'Keep {label} descriptions to 200 characters.')
+        codes.add(code.strip().casefold())
+        clean.append(dict(code=code.strip(), title=title.strip(), **({'note': note.strip()} if with_note else {})))
+    return clean
 
 def finding(row):
     return {k: row[k] for k in row.keys() if k not in ('photo', 'photo_mime', 'request_key', 'request_json')}
@@ -135,8 +173,27 @@ def listed(db, rows):
                  imported_at=source.get(r['id'], {}).get('synced_at')) for r in rows]
 
 
-def send_bytes(h, content, mime, filename=None, frameable=False):
-    h.send_response(200)
+def send_bytes(h, content, mime, filename=None, frameable=False, ranges=False):
+    # Videos are served in byte ranges: iPhone Safari will not play a video without them.
+    part = re.fullmatch(r'bytes=(\d*)-(\d*)', h.headers.get('Range', '')) if ranges else None
+    if part and (part[1] or part[2]):
+        size = len(content)
+        start, end = (int(part[1]), int(part[2]) if part[2] else size - 1) if part[1] else (max(0, size - int(part[2])), size - 1)
+        end = min(end, size - 1)
+        if start >= size or start > end:
+            h.send_response(416)
+            h.send_header('Content-Range', 'bytes */' + str(size))
+            h.send_header('Content-Length', '0')
+            h.security_headers()
+            h.end_headers()
+            return
+        h.send_response(206)
+        h.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
+        content = content[start:end + 1]
+    else:
+        h.send_response(200)
+    if ranges:
+        h.send_header('Accept-Ranges', 'bytes')
     h.send_header('Content-Type', mime)
     h.send_header('Content-Length', str(len(content)))
     h.send_header('Cache-Control', 'no-store')
@@ -174,6 +231,14 @@ def get(h, db, path, user):
             else:
                 send_bytes(h, photo['after_photo'], photo['after_mime'])
             return
+        media = re.fullmatch(r'/api/red-tags/(\d+)/media/(\d+)', path)
+        if media:
+            parent = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(media[1]),)).fetchone()
+            if not parent or not can_view(parent, user):
+                h.error_json(404, 'Attachment not found.')
+            else:
+                send_media(h, db, parent['id'], int(media[2]))
+            return
         match = re.fullmatch(r'/api/red-tags/(\d+)(/photo)?', path)
         if match:
             row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(match[1]),)).fetchone()
@@ -183,8 +248,8 @@ def get(h, db, path, user):
                 send_bytes(h, row['photo'], row['photo_mime'])
             else:
                 source = imported(db, [row['id']]).get(row['id'])
-                h.send_json(200, dict(finding=dict(finding(row), imported=bool(source), source=source), updates=[dict(r) for r in db.execute(
-                    'SELECT id,finding_id,actor,status,note,created_at,(after_photo IS NOT NULL) AS has_after_photo FROM redtag_updates WHERE finding_id=? ORDER BY id', (row['id'],))]))
+                before, updates = updates_with_media(db, row['id'], '/api/red-tags/' + str(row['id']), 'id,finding_id,actor,status,note,created_at')
+                h.send_json(200, dict(finding=dict(finding(row), imported=bool(source), source=source, media=before), updates=updates))
             return
         if path == '/api/red-tags/monthly':
             month = parse_qs(urlsplit(h.path).query).get('month', [datetime.now(TZ).strftime('%Y-%m')])[0]
@@ -275,6 +340,7 @@ def change(h, db, path, method, data, user):
                 return
             db.execute('INSERT INTO redtag_deletions(finding_id,red_tag_id,request_key,deleted_by,deleted_at) VALUES(?,?,?,?,?)',
                        (row['id'], row['red_tag_id'], row['request_key'], user['id'], int(time.time())))
+            db.execute('DELETE FROM redtag_media WHERE finding_id=?', (row['id'],))
             db.execute('DELETE FROM redtag_updates WHERE finding_id=?', (row['id'],))
             db.execute('DELETE FROM redtag_findings WHERE id=?', (row['id'],))
             db.commit()
@@ -299,6 +365,9 @@ def change(h, db, path, method, data, user):
                 names.add(name.strip().casefold())
                 clean.append(dict(name=name.strip(), pics=[p.strip() for p in pics]))
             if type(data.get('revision')) is not int: raise ValueError('Provide the section list revision.')
+            current = settings(db)
+            stops = choice_list(data['stops'], 'Type of stop', 30) if 'stops' in data else current['stops']
+            ranks = choice_list(data['ranks'], 'Rank', 12, with_note=True) if 'ranks' in data else current['ranks']
             assignments = data.get('assignments', [])
             valid_pairs = {(s['name'], p) for s in clean for p in s['pics']}
             seen = set()
@@ -313,10 +382,10 @@ def change(h, db, path, method, data, user):
                 if not account or not set(access.features(account)) & {'red-tag', 'red-tag-pic'}:
                     raise ValueError('Assigned accounts need Red Tag or PIC action access and must be active.')
                 seen.add(pair)
-            cursor = db.execute('UPDATE redtag_settings SET sections_json=?,revision=revision+1 WHERE id=1 AND revision=?',
-                                (json.dumps(clean), data['revision']))
+            cursor = db.execute('UPDATE redtag_settings SET sections_json=?,stops_json=?,ranks_json=?,revision=revision+1 WHERE id=1 AND revision=?',
+                                (json.dumps(clean), json.dumps(stops), json.dumps(ranks), data['revision']))
             if cursor.rowcount != 1:
-                h.error_json(409, 'Another device changed the section list. Reload before saving.')
+                h.error_json(409, 'Someone else changed the red tag lists. Reload before saving.')
                 return
             db.execute('DELETE FROM redtag_pic_accounts')
             for assignment in assignments:
@@ -370,21 +439,21 @@ def change(h, db, path, method, data, user):
             if status not in STATUSES or not isinstance(note, str) or not 1 <= len(note.strip()) <= 2000:
                 raise ValueError('Choose a valid status and add an action note of up to 2,000 characters.')
             # The PIC closes a tag by sending the after photo; only Executives/Admins can resolve or close without one.
-            pic_closing = status == 'Closed' and bool(data.get('after_photo'))
+            photos, video = evidence(data, 'after_photos', 'after_video', 'after_photo')
+            pic_closing = status == 'Closed' and bool(photos)
             if status in ('Resolved', 'Closed') and user['role'] not in ('admin', 'executive') and not pic_closing:
                 h.error_json(403, 'Add an after photo to close this red tag.')
                 return
             if type(data.get('revision')) is not int or data['revision'] != row['revision']:
                 h.error_json(409, 'This finding changed. Reopen it before updating.')
                 return
-            raw, mime = (None, None)
-            if data.get('after_photo'):
-                raw, mime = decode_photo(data['after_photo'])
+            raw, mime = photos[0] if photos else (None, None)
             if status == 'Action taken · awaiting review' and not raw:
                 raise ValueError('Upload an after picture when submitting an action for review.')
             db.execute('UPDATE redtag_findings SET status=?,revision=revision+1 WHERE id=?', (status, row['id']))
-            db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at,after_photo,after_mime) VALUES(?,?,?,?,?,?,?)',
+            cursor = db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at,after_photo,after_mime) VALUES(?,?,?,?,?,?,?)',
                        (row['id'], user['display_name'], status, note.strip(), int(time.time()), raw, mime))
+            save_media(db, row['id'], cursor.lastrowid, 'after', photos[1:], video)
             db.commit()
             h.send_json(200, dict(ok=True))
             return
@@ -471,7 +540,10 @@ def create(h, db, data, user):
     if status in ('Resolved', 'Closed') and user['role'] not in ('admin', 'executive'):
         h.error_json(403, 'Executive verification is required for resolved or closed findings.')
         return
-    raw, mime = decode_photo(data.get('photo'))
+    photos, video = evidence(data, 'photos', 'video', 'photo')
+    if not photos:
+        raise ValueError('Add a picture (JPEG, PNG or WebP, up to 2 MB).')
+    raw, mime = photos[0]
     # The unique ID is allocated inside the same transaction as the finding.
     period = day[2:7].replace('-', '')
     prefix = 'RT' + period + '-'
@@ -486,6 +558,7 @@ def create(h, db, data, user):
          request_key, signature, int(time.time())))
     assigned = db.execute('SELECT user_id FROM redtag_pic_accounts WHERE section=? AND pic=?', (clean['section'], clean['pic'])).fetchone()
     db.execute('UPDATE redtag_findings SET assigned_user_id=? WHERE id=?', (assigned['user_id'] if assigned else None, cursor.lastrowid))
+    save_media(db, cursor.lastrowid, None, 'before', photos[1:], video)
     db.commit()
     h.send_json(201, dict(finding=finding(db.execute('SELECT * FROM redtag_findings WHERE id=?', (cursor.lastrowid,)).fetchone())))
 
@@ -548,3 +621,69 @@ def decode_photo(photo):
              mime == 'image/webp' and raw[:4] == b'RIFF' and raw[8:12] == b'WEBP')
     if not valid: raise ValueError('The picture content does not match its file type.')
     return raw, mime
+
+
+MAX_PHOTOS = 5
+VIDEO_BYTES = 25_000_000
+
+
+def decode_video(video):
+    match = re.fullmatch(r'data:(video/(?:mp4|quicktime|webm));base64,([A-Za-z0-9+/=]+)', video) if isinstance(video, str) else None
+    if not match: raise ValueError('Use an MP4, MOV or WebM video.')
+    raw = base64.b64decode(match[2], validate=True)
+    if not 1 <= len(raw) <= VIDEO_BYTES: raise ValueError('The video must be at most 25 MB (about 30 seconds).')
+    mime = match[1]
+    valid = raw[4:8] == b'ftyp' if mime in ('video/mp4', 'video/quicktime') else raw[:4] == b'\x1a\x45\xdf\xa3'
+    if not valid: raise ValueError('The video content does not match its file type.')
+    return raw, mime
+
+
+def evidence(data, photos_key, video_key, single_key):
+    """Photos (up to 5, first is the cover) and an optional video from a request. One photo under the
+    older single-photo key is still accepted."""
+    photos = data.get(photos_key)
+    if photos is None:
+        photos = [data[single_key]] if data.get(single_key) else []
+    if not isinstance(photos, list) or len(photos) > MAX_PHOTOS:
+        raise ValueError('Add up to 5 pictures.')
+    decoded = [decode_photo(photo) for photo in photos]
+    video = decode_video(data[video_key]) if data.get(video_key) else None
+    return decoded, video
+
+
+def save_media(db, finding_id, update_id, stage, photos, video):
+    now = int(time.time())
+    items = [('photo', raw, mime) for raw, mime in photos] + ([('video', video[0], video[1])] if video else [])
+    for position, (kind, raw, mime) in enumerate(items, start=1):
+        db.execute('INSERT INTO redtag_media(finding_id,update_id,stage,kind,mime,data,position,created_at) VALUES(?,?,?,?,?,?,?,?)',
+                   (finding_id, update_id, stage, kind, mime, raw, position, now))
+
+
+def media_items(db, finding_id, base):
+    """Evidence for a finding: its before items (cover first) and, per update, its after items."""
+    rows = db.execute('SELECT id,update_id,stage,kind,mime FROM redtag_media WHERE finding_id=? ORDER BY update_id IS NOT NULL,update_id,position', (finding_id,)).fetchall()
+    before = [dict(kind='photo', url=base + '/photo')] + [dict(kind=r['kind'], mime=r['mime'], url=base + '/media/' + str(r['id'])) for r in rows if r['update_id'] is None]
+    after = {}
+    for r in rows:
+        if r['update_id'] is not None:
+            after.setdefault(r['update_id'], []).append(dict(kind=r['kind'], mime=r['mime'], url=base + '/media/' + str(r['id'])))
+    return before, after
+
+
+def updates_with_media(db, finding_id, base, columns):
+    before, after = media_items(db, finding_id, base)
+    updates = []
+    for row in db.execute('SELECT ' + columns + ',(after_photo IS NOT NULL) AS has_after_photo FROM redtag_updates WHERE finding_id=? ORDER BY id', (finding_id,)):
+        update = dict(row)
+        first = [dict(kind='photo', url=base + '/updates/' + str(row['id']) + '/photo')] if row['has_after_photo'] else []
+        update['media'] = first + after.get(row['id'], [])
+        updates.append(update)
+    return before, updates
+
+
+def send_media(h, db, finding_id, media_id):
+    row = db.execute('SELECT kind,mime,data FROM redtag_media WHERE id=? AND finding_id=?', (media_id, finding_id)).fetchone()
+    if not row:
+        h.error_json(404, 'Attachment not found.')
+    else:
+        send_bytes(h, row['data'], row['mime'], ranges=row['kind'] == 'video')

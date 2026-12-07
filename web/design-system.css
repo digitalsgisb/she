@@ -414,3 +414,55 @@ input[type="checkbox"], input[type="radio"] { transition: none; }
     select:open option { animation: none; }
   }
 }
+
+/* ---------- Red tag evidence: picker (photos + one video) and saved gallery ---------- */
+.media-picker { position: relative; display: grid; gap: 10px; margin: 4px 0 14px; }
+.media-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.media-label { font-weight: 700; color: var(--ds-text); }
+.media-count { font-size: 12.5px; color: var(--ds-text-muted); }
+.media-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.media-tile { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 12px; background: var(--ds-surface-sunk); border: 1px solid var(--ds-border); }
+.media-tile img, .media-tile video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media-tile.is-cover { border: 2px solid var(--ds-accent-ink); }
+.media-badge { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
+  background: oklch(0.25 0.04 170 / .72); color: #fff; font-size: 11px; font-weight: 700; }
+.media-badge svg { width: 13px; height: 13px; }
+.media-remove { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  background: oklch(0.25 0.04 170 / .72); color: #fff; cursor: pointer; }
+.media-remove svg { width: 15px; height: 15px; }
+.media-remove:focus-visible { outline: 3px solid var(--ds-accent); outline-offset: 1px; }
+.media-tile.is-loading span { position: absolute; inset: 0; background: linear-gradient(100deg, var(--ds-skel-a) 30%, var(--ds-skel-b) 50%, var(--ds-skel-a) 70%); background-size: 300% 100%; animation: media-shimmer 1.2s linear infinite; }
+@keyframes media-shimmer { to { background-position: -150% 0; } }
+.media-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.media-picker .media-add { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 6px;
+  border: 1.5px dashed oklch(0.78 0.05 150); border-radius: 12px; background: var(--ds-surface); color: var(--ds-accent-ink);
+  font-size: 12.5px; font-weight: 700; text-align: center; cursor: pointer; transition: background-color .2s cubic-bezier(.65,0,.35,1), border-color .2s cubic-bezier(.65,0,.35,1); }
+.media-picker .media-add:hover { background: var(--ds-surface-sunk); border-color: var(--ds-accent-ink); }
+.media-picker .media-add:focus-within { outline: 3px solid var(--ds-accent); outline-offset: 2px; }
+.media-picker .media-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.media-picker .media-add.is-off { opacity: .45; cursor: default; }
+.media-picker .media-add.is-off input { cursor: default; }
+.media-check { position: absolute; left: 50%; bottom: 40px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.media-hint { margin: 0; font-size: 12.5px; color: var(--ds-text-muted); }
+.media-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--ds-danger); }
+@media (prefers-reduced-motion: reduce) { .media-tile.is-loading span { animation: none; } }
+
+.media-gallery { display: flex; gap: 8px; margin: 10px 0; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+.media-shot { flex: 0 0 auto; width: 132px; aspect-ratio: 1; overflow: hidden; border-radius: 12px; background: var(--ds-surface-sunk); scroll-snap-align: start; }
+.media-shot img, .media-shot video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media-shot.is-video { width: 200px; aspect-ratio: 4 / 3; background: #000; }
+.media-shot.is-video video { object-fit: contain; }
+.media-shot.is-first { width: min(100%, 320px); aspect-ratio: 4 / 3; }
+.media-gallery:has(.media-shot:only-child) .media-shot.is-first { width: 100%; }
+
+/* iPhone date fields: Safari draws the date top-aligned in a taller box. Centre it and keep the
+   field the same height as the text fields beside it. Only iOS matches this query. */
+@supports (-webkit-touch-callout: none) {
+  input[type="date"], input[type="month"], input[type="time"], input[type="datetime-local"] {
+    -webkit-appearance: none; appearance: none; display: flex; align-items: center; min-height: 48px; line-height: 1.25;
+  }
+  input[type="date"]::-webkit-date-and-time-value, input[type="month"]::-webkit-date-and-time-value,
+  input[type="time"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value {
+    margin: 0; min-height: 0; text-align: left; line-height: 1.25;
+  }
+}

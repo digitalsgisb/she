@@ -38,22 +38,33 @@ const RedTagTracker = (() => {
     return `<a class="pt-photo" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Open ${kind.toLowerCase()} photo"><img src="${esc(url)}" alt="${kind} photo" loading="lazy"></a>`;
   }
 
+  /* Photo-first card: the before photo carries the tag ID like the printed tag, with the latest
+     after photo tucked into its corner once a fix is sent. Tapping the photo opens the red tag. */
   function card(r) {
     const t = tone(r.status);
     const update = !closed(r.status) && (['admin', 'executive'].includes(currentUser?.role) || r.user_id === currentUser?.id || r.assigned_user_id === currentUser?.id);
-    return `<article class="pt-item rt-item is-${t}" data-rt-card="${esc(r.id)}">
-      <div class="pt-item-copy"><p class="rt-line"><strong class="rt-id">${esc(r.red_tag_id)}</strong>${r.rank ? `<span class="rt-chip">Rank ${esc(r.rank)}</span>` : ''}${r.type_of_stop ? `<span class="rt-chip">${esc(r.type_of_stop)}</span>` : ''}${stamp(r)}</p>
-        <p class="pt-item-label rt-hazard">${esc(r.hazard)}</p>
-        <dl class="rt-meta"><div><dt>Area</dt><dd>${esc(r.section)}${r.machine && r.machine !== 'Not recorded' ? `, ${esc(r.machine)}` : ''}</dd></div><div><dt>PIC</dt><dd>${esc(r.pic)}</dd></div></dl></div>
-      <div class="pt-evidence"><figure><figcaption>Before</figcaption>${photo(`/api/red-tags/${r.id}/photo`, 'Before')}</figure><figure><figcaption>After</figcaption>${photo(r.after_url, 'After')}</figure></div>
-      <div class="pt-item-side"><span class="patrol-status patrol-status-${t}">${esc(short(r.status))}</span><button type="button" class="${update ? 'primary-button' : 'secondary-button'}" data-genba-id="${esc(r.id)}">${update ? 'Update' : 'View'}</button></div>
+    const known = value => value && value !== 'Not recorded';
+    const area = [r.section, known(r.machine) ? r.machine : ''].filter(known).join(', ');
+    return `<article class="rt-card is-${t}" data-rt-card="${esc(r.id)}">
+      <button type="button" class="rt-card-photo" data-genba-id="${esc(r.id)}" aria-label="Open ${esc(r.red_tag_id)}">
+        <img src="/api/red-tags/${esc(r.id)}/photo" alt="" loading="lazy">
+        <span class="rt-card-tag">${esc(r.red_tag_id)}</span>
+        ${r.after_url ? `<span class="rt-card-after"><img src="${esc(r.after_url)}" alt="" loading="lazy"><span>After</span></span>` : ''}
+      </button>
+      <div class="rt-card-body">
+        <h4 class="rt-card-hazard">${esc(r.hazard)}</h4>
+        <p class="rt-card-area">${esc(area || 'Area not recorded')}${known(r.pic) ? `<span>PIC ${esc(r.pic)}</span>` : ''}</p>
+        ${known(r.recommendation) ? `<p class="rt-card-fix">${esc(r.recommendation)}</p>` : ''}
+        <p class="rt-card-chips">${known(r.rank) ? `<span class="rt-chip">Rank ${esc(r.rank)}</span>` : ''}${known(r.type_of_stop) ? `<span class="rt-chip">${esc(r.type_of_stop)}</span>` : ''}${stamp(r)}</p>
+      </div>
+      <footer class="rt-card-foot"><span class="rt-card-status">${esc(short(r.status))}</span><button type="button" class="${update ? 'primary-button' : 'secondary-button'}" data-genba-id="${esc(r.id)}">${update ? 'Update' : 'View'}</button></footer>
     </article>`;
   }
 
   function groups(rows) {
     const byDay = new Map();
     rows.forEach(r => { if (!byDay.has(r.finding_date)) byDay.set(r.finding_date, []); byDay.get(r.finding_date).push(r); });
-    return [...byDay].map(([key, items]) => `<section class="pt-group"><header><h4>${esc(fmt(key, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}))}</h4><span>${items.length} ${items.length === 1 ? 'tag' : 'tags'}</span></header>${items.map(card).join('')}</section>`).join('');
+    return [...byDay].map(([key, items]) => `<section class="pt-group"><header><h4>${esc(fmt(key, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}))}</h4><span>${items.length} ${items.length === 1 ? 'tag' : 'tags'}</span></header><div class="rt-cards">${items.map(card).join('')}</div></section>`).join('');
   }
 
   function calendar() {
@@ -97,7 +108,7 @@ const RedTagTracker = (() => {
       const items = (view.monthData || []).filter(r => r.finding_date === view.day);
       const open = items.filter(r => !closed(r.status)).length;
       const note = items.length ? `${items.length} red ${items.length === 1 ? 'tag' : 'tags'}, ${open ? `${open} still open` : 'all closed'}.` : 'No red tags were recorded on this day.';
-      return `<div class="pt-list-head"><div><h3>${esc(fmt(view.day, {weekday: 'long', day: 'numeric', month: 'long'}))}</h3><p>${note}</p></div><div class="rt-head-actions"><button type="button" class="secondary-button" data-rt-day="">Show all open tags</button></div></div>${items.map(card).join('')}`;
+      return `<div class="pt-list-head"><div><h3>${esc(fmt(view.day, {weekday: 'long', day: 'numeric', month: 'long'}))}</h3><p>${note}</p></div><div class="rt-head-actions"><button type="button" class="secondary-button" data-rt-day="">Show all open tags</button></div></div><div class="rt-cards">${items.map(card).join('')}</div>`;
     }
     const items = (view.openData || []).slice().sort((a, b) => a.finding_date.localeCompare(b.finding_date) || a.id - b.id);
     const review = items.filter(r => r.status === 'Action taken · awaiting review').length;
@@ -131,7 +142,7 @@ const RedTagTracker = (() => {
     const box = view.root.querySelector('.pt-list');
     box.innerHTML = list();
     if (!stagger || !moving()) return;
-    box.querySelectorAll('.pt-list-head, .pt-group > header, .pt-item, .pt-empty').forEach((el, i) => {
+    box.querySelectorAll('.pt-list-head, .pt-group > header, .rt-card, .pt-empty').forEach((el, i) => {
       el.animate([{opacity: 0, transform: 'translateY(12px)'}, {opacity: 1, transform: 'none'}],
         {duration: 420, delay: Math.min(i, 12) * 45, easing: EASE, fill: 'backwards'});
     });
@@ -200,7 +211,7 @@ const RedTagTracker = (() => {
     return load({first: true});
   }
 
-  /* Sections & PICs, opened from the Overview header. */
+  /* Red tag lists, opened from the Overview header. */
   async function openSections(button) {
     button.disabled = true;
     try { genbaSettings = await api('/api/red-tags/settings'); genbaMaster(); }

@@ -6,10 +6,14 @@ Open **Safety → Red Tag · Safety genba** to record the Tuesday committee insp
 
 1. In **User Management**, create each account. Keep PICs as the **User** role.
 2. Give committee members the **Safety Committee** role. Workspace tools are shared by all accounts; no feature checkboxes are needed.
-3. In **Red Tag → Manage sections & PICs**, link each section/PIC name to the corresponding login account. Unlinked PIC names can still be recorded, but no account receives that finding until linked.
+3. In **Red Tag → Red tag lists → Sections & PICs**, link each section/PIC name to the corresponding login account. Unlinked PIC names can still be recorded, but no account receives that finding until linked.
 4. Share the same deployed SHE Digital URL with each PIC. They can install it to their phone's Home Screen using the existing installation instructions. PICs open **My Red Tag Actions** from Home or More.
 
 The initial section/PIC list contains all 17 pairs supplied, across 10 sections. Executives and Admins can add, rename, or remove section and PIC names. Editing names preserves the original text on historical findings. Changing the account for an unchanged section/PIC pair reassigns unresolved findings for that pair. Removing or renaming a pair leaves existing assigned findings with their current owner; create the desired current mapping before recording new findings. Closed/resolved findings retain their assignee.
+
+**Red tag lists** (Overview header, desktop, Executives and Admins) has three tabs: **Sections & PICs** (each PIC's login account is chosen beside their name), **Type of stop** and **Rank**. Each list can be added to, renamed, reordered and trimmed; the order is the dropdown order. Type of stop and Rank start as STOP 1–6 + 5S and A, B, C + 5S. Red tags already saved keep the values they were saved with, and Edit details shows a value that is no longer listed as “(current)”.
+
+**Evidence:** each red tag takes up to 5 photos and one video of 30 seconds or less (MP4, MOV or WebM, up to 25 MB), before and after. The first before photo is the cover and the printed photo.
 
 ## Simple phone workflow for PICs
 
@@ -50,7 +54,7 @@ All accounts share workspace features; per-account feature selections are no lon
 Safety Committee accounts focus on Red Tag and Air Leak. Setting the role in User Management takes effect on their next page load.
 
 - **Sidebar and More:** Home, Red Tag, Air Leak and My Account. Other modules are hidden, and the server refuses their APIs (403).
-- **Red Tag tabs:** Overview, Findings, History and Monthly status. Assigned to me appears only when a PIC name is linked to their account. Print, Dashboard, Sections & PICs, Edit details and Delete stay with Executives.
+- **Red Tag tabs:** Overview, Findings, History and Monthly status. Assigned to me appears only when a PIC name is linked to their account. Print, Dashboard, Red tag lists, Edit details and Delete stay with Executives.
 - **Air Leak:** report a leak (the work order is issued automatically), Current Active, History, and each report's follow-up page with the work order's before and after photos. They can open Air Leak reports only, and read work orders only when they were raised from an Air Leak report.
 - **Phone bottom bar** follows the module: in Red Tag (and on Home and My Account) it is Overview · New · Findings · More; in Air Leak it is Overview · Report · Active · More.
 - Flood emergency pop-ups still reach them.

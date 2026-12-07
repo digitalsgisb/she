@@ -4,6 +4,7 @@ Each printed QR holds /tag/<id>/<signature>. The signature is an HMAC of the fin
 a key kept in the database, so a link opens only its own tag and ids cannot be guessed.
 Anyone holding the tag can read it; sending an action with an after photo closes the tag.
 """
+import binascii
 import hashlib
 import hmac
 import re
@@ -14,7 +15,7 @@ from threading import Lock
 import redtag
 
 SIGNATURE = 24  # hex characters (96 bits)
-PATH = re.compile(r'/api/public/red-tags/(\d{1,12})/([0-9a-f]{%d})(/photo|/updates|/updates/(\d{1,12})/photo)?' % SIGNATURE)
+PATH = re.compile(r'/api/public/red-tags/(\d{1,12})/([0-9a-f]{%d})(/photo|/updates|/updates/(\d{1,12})/photo|/media/(\d{1,12}))?' % SIGNATURE)
 RATE_LOCK = Lock()
 ATTEMPTS = {}
 PIC_STATUSES = ('In progress', 'Closed')
@@ -58,12 +59,15 @@ def get(h, db, path):
             redtag.send_bytes(h, photo['after_photo'], photo['after_mime'])
         else:
             h.error_json(404, 'Photo not found.')
+    elif match[5]:
+        redtag.send_media(h, db, row['id'], int(match[5]))
     elif match[3]:
         h.error_json(404, 'Not found.')
     else:
         fields = ('id', 'red_tag_id', 'finding_date', 'section', 'machine', 'pic', 'hazard', 'recommendation', 'type_of_stop', 'rank', 'status', 'revision')
-        updates = db.execute('SELECT id,actor,status,note,created_at,(after_photo IS NOT NULL) AS has_after_photo FROM redtag_updates WHERE finding_id=? ORDER BY id', (row['id'],)).fetchall()
-        h.send_json(200, dict(finding={k: row[k] for k in fields}, updates=[dict(u) for u in updates]))
+        base = '/api/public/red-tags/' + match[1] + '/' + match[2]
+        before, updates = redtag.updates_with_media(db, row['id'], base, 'id,actor,status,note,created_at')
+        h.send_json(200, dict(finding=dict({k: row[k] for k in fields}, media=before), updates=updates))
 
 
 def post(h, db, path, data):
@@ -91,7 +95,8 @@ def post(h, db, path, data):
             raise ValueError('Describe what was done (up to 2,000 characters).')
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
             raise ValueError('Add your name (up to 80 characters).')
-        raw, mime = redtag.decode_photo(data['after_photo']) if data.get('after_photo') else (None, None)
+        photos, video = redtag.evidence(data, 'after_photos', 'after_video', 'after_photo')
+        raw, mime = photos[0] if photos else (None, None)
         if status == 'Closed' and not raw:
             raise ValueError('Add an after photo to close this red tag.')
         db.execute('BEGIN IMMEDIATE')
@@ -103,9 +108,10 @@ def post(h, db, path, data):
             h.error_json(409, 'Someone else updated this red tag. Reload the page and send again.')
             return
         db.execute('UPDATE redtag_findings SET status=?,revision=revision+1 WHERE id=?', (status, row['id']))
-        db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at,after_photo,after_mime) VALUES(?,?,?,?,?,?,?)',
+        cursor = db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at,after_photo,after_mime) VALUES(?,?,?,?,?,?,?)',
                    (row['id'], name.strip() + ' (via QR)', status, note.strip(), int(time.time()), raw, mime))
+        redtag.save_media(db, row['id'], cursor.lastrowid, 'after', photos[1:], video)
         db.commit()
         h.send_json(200, dict(ok=True))
-    except (ValueError, TypeError, KeyError) as error:
+    except (ValueError, TypeError, KeyError, binascii.Error) as error:
         h.error_json(400, str(error))

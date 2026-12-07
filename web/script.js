@@ -18,6 +18,7 @@ const icon = (name, size = 20) => {
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M7 14h3v3H7z"/>',
     briefcase: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18m-11 0v2h4v-2"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -58,6 +59,7 @@ const routes = {
   environmental: { title: 'Environmental', icon: 'leaf' },
   'flood-alert': { title: 'Flood Alert', icon: 'droplet' },
   'red-tag': { title: 'Red Tag', icon: 'tag' },
+  'safety-calendar': { title: 'Safety Calendar', icon: 'calendar' },
   'red-tag-pic': { title: 'Assigned to me', icon: 'tag' },
   'red-tag-monthly': { title: 'SSFM Finding Status', icon: 'tag' },
   'red-tag-print': { title: 'Print red tags', icon: 'tag' },
@@ -106,7 +108,7 @@ function filterFeatureLinks(root) {
   });
 }
 const envItems = ['reporting-qr', 'reporting-inbox', 'co2', 'kaizen', 'reporting-forms', 'environmental-enforcement-register', 'environmental-inspection-register'];
-const safetyItems = ['daily-safety-patrol', 'red-tag', 'air-leak', 'hiyari-hatto', 'accident-register'];
+const safetyItems = ['safety-calendar', 'daily-safety-patrol', 'red-tag', 'air-leak', 'hiyari-hatto', 'accident-register'];
 
 const findingModuleHomes={
   'red-tag-home':{module:'red-tag',title:'Red Tag',icon:'tag',description:'Report hazards. Track action.',start:'New red tag',startHref:'#/red-tag?new=1'},
@@ -125,7 +127,7 @@ function moduleView() {
 }
 function moduleNavigation() {
   const key = currentRoute(), module = safetyModule(key);
-  if (!safetyItems.includes(module)||module==='accident-register') return '';
+  if (!safetyItems.includes(module)||['accident-register','safety-calendar'].includes(module)) return '';
   const patrol = module === 'daily-safety-patrol';
   const links = patrol
     ? [['patrol-home','Overview'],['daily-safety-patrol','Checklist'],['patrol-overview','History'],['checklist-builder','Checklist Builder']]
@@ -338,7 +340,7 @@ function renderExecutiveHome() {
   const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'numeric',hourCycle:'h23'}).format(new Date()));
   const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening';
   const tools=[['daily-safety-patrol','New patrol','clipboard'],['environmental','Environment','leaf'],['dashboard','Dashboards','grid'],['reporting-qr','Reporting QR','camera']];
-  return `<div class="page inner-page executive-home"><header class="exec-heading"><span>${escapeHtml(day)}</span></header><section class="exec-welcome"><div class="exec-welcome-copy"><h1>${greeting},<br>${escapeHtml(currentUser.display_name.split(' ')[0])}.</h1><p>Here is what needs you today.</p><div class="exec-hero-actions"><a href="#/reporting-inbox">Review reports ${icon('arrow',18)}</a><a href="#/work-orders">Work orders ${icon('briefcase',18)}</a></div></div><span class="exec-welcome-symbol" aria-hidden="true">${icon('shield',92)}</span></section><div class="exec-stats" aria-label="Open findings"><a href="#/reporting-inbox"><span>Reports to review</span><strong data-overview-count="reports" class="ds-count-loading">—</strong></a><a href="#/red-tag?view=active"><span>Active Genba</span><strong data-overview-count="genba" class="ds-count-loading">—</strong></a><a href="#/patrol-overview"><span>Patrol follow-ups</span><strong data-overview-count="patrols" class="ds-count-loading">—</strong></a></div><section class="exec-next"><div class="exec-section-heading"><h2>Keep things moving</h2></div><div class="exec-action-grid"><a class="exec-action-card exec-genba" href="#/red-tag-home"><span class="exec-action-icon">${icon('tag',25)}</span><div><h3>Genba &amp; Red Tag</h3></div>${icon('arrow',22)}</a><a class="exec-action-card exec-orders" href="#/work-orders"><span class="exec-action-icon">${icon('briefcase',25)}</span><div><h3>SHE work orders</h3></div>${icon('arrow',22)}</a></div></section><section class="exec-incoming"><div class="exec-section-heading"><h2>Needs your attention</h2><a href="#/reporting-inbox">View inbox →</a></div><div data-exec-recent aria-live="polite">${SHEUI.skeleton('list',3,'Loading the latest open findings')}</div></section><section class="exec-tools"><div class="exec-section-heading"><h2>Around the workspace</h2></div><div class="exec-tool-grid">${tools.filter(([route])=>canAccessRoute(route)).map(([route,label,symbol])=>`<a href="#/${route}">${icon(symbol,24)}<span>${label}</span></a>`).join('')}</div></section></div>`;
+  return `<div class="page inner-page executive-home"><header class="exec-heading"><span>${escapeHtml(day)}</span></header><section class="exec-welcome"><div class="exec-welcome-copy"><h1>${greeting},<br>${escapeHtml(currentUser.display_name.split(' ')[0])}.</h1><p>Here is what needs you today.</p><div class="exec-hero-actions"><a href="#/reporting-inbox">Review reports ${icon('arrow',18)}</a><a href="#/work-orders">Work orders ${icon('briefcase',18)}</a></div></div><span class="exec-welcome-symbol" aria-hidden="true">${icon('shield',92)}</span></section><div class="exec-stats" aria-label="Open findings"><a href="#/reporting-inbox"><span>Reports to review</span><strong data-overview-count="reports" class="ds-count-loading">—</strong></a><a href="#/red-tag?view=active"><span>Active Genba</span><strong data-overview-count="genba" class="ds-count-loading">—</strong></a><a href="#/patrol-overview"><span>Patrol follow-ups</span><strong data-overview-count="patrols" class="ds-count-loading">—</strong></a></div><section class="exec-calendar-today" data-exec-calendar aria-live="polite"><div class="exec-section-heading"><h2>Today's SHE events</h2><a href="#/safety-calendar">Open calendar</a></div>${SHEUI.skeleton('list',2,'Loading today’s events')}</section><section class="exec-next"><div class="exec-section-heading"><h2>Keep things moving</h2></div><div class="exec-action-grid"><a class="exec-action-card exec-genba" href="#/red-tag-home"><span class="exec-action-icon">${icon('tag',25)}</span><div><h3>Genba &amp; Red Tag</h3></div>${icon('arrow',22)}</a><a class="exec-action-card exec-orders" href="#/work-orders"><span class="exec-action-icon">${icon('briefcase',25)}</span><div><h3>SHE work orders</h3></div>${icon('arrow',22)}</a></div></section><section class="exec-incoming"><div class="exec-section-heading"><h2>Needs your attention</h2><a href="#/reporting-inbox">View inbox →</a></div><div data-exec-recent aria-live="polite">${SHEUI.skeleton('list',3,'Loading the latest open findings')}</div></section><section class="exec-tools"><div class="exec-section-heading"><h2>Around the workspace</h2></div><div class="exec-tool-grid">${tools.filter(([route])=>canAccessRoute(route)).map(([route,label,symbol])=>`<a href="#/${route}">${icon(symbol,24)}<span>${label}</span></a>`).join('')}</div></section></div>`;
 }
 
 async function loadExecutiveOverview() {
@@ -445,6 +447,7 @@ function bindDashboardHeader(){content.querySelector('[data-dashboard-module]')?
 
 function renderSafetyHome() {
   const descriptions = {
+    'safety-calendar':'See what SHE has planned this month: gemba walks, trainings, monitoring and audits.',
     'accident-register':'Update monthly accident counts, man-hours, and review saved revisions.',
     'daily-safety-patrol':'Complete a checklist, review patrol history, or build a checklist.',
     'red-tag':'Record findings, follow current actions, and review history.',
@@ -1036,7 +1039,7 @@ function renderPage() {
   breadcrumb.textContent = key === 'flood-alert' ? 'Flood' : routes[key].title;
   document.title = `${routes[key].title} · SHE Digital`;
   if(isSafetyModuleRoute(key))syncModuleTabs();
-  if (key === 'home') {content.innerHTML = renderHome();loadExecutiveOverview();}
+  if (key === 'home') {content.innerHTML = renderHome();loadExecutiveOverview();SafetyCalendar.loadTodayCard(content.querySelector('[data-exec-calendar]'));}
   else if (key === 'patrol-home') renderPatrolHome();
   else if(findingModuleHomes[key])renderFindingModuleHome(key);
   else if (key === 'air-leak') renderAirLeak();
@@ -1047,6 +1050,7 @@ function renderPage() {
   else if(SHEMonitoring.configs[key]?.area==='environment')SHEMonitoring.mount(key);
   else if(key==='dashboard'||key.endsWith('-dashboard'))renderStatsDashboard(key==='dashboard'?'safety-dashboard':key);
   else if (key === 'red-tag-monthly') RedTagMonthly.render();
+  else if (key === 'safety-calendar') SafetyCalendar.render();
   else if (key === 'red-tag-print') RedTagPrintPage.render();
   else if (['red-tag','red-tag-pic'].includes(key)) renderGenba().then(()=>{const id=location.hash.split('/')[2];if(currentRoute()===key&&/^\d+$/.test(id||''))genbaDetail(id);else if(currentRoute()===key&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')genbaNew();});
   else if (key === 'work-orders') renderWorkOrders();

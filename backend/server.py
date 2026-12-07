@@ -37,6 +37,7 @@ import redtag_public
 import appsheet_redtag
 import flood_alerts
 import flood_weather
+import safety_calendar
 
 
 BACKEND = Path(__file__).resolve().parent
@@ -195,6 +196,7 @@ def init_db() -> None:
         redtag.init(db)
         redtag_public.init(db)
         appsheet_redtag.init(db)
+        safety_calendar.init(db)
         for table, column, definition in [
             ('patrols', 'template_json', "TEXT NOT NULL DEFAULT 'null'"),
             ('patrols', 'completed', 'INTEGER NOT NULL DEFAULT 1'),
@@ -457,6 +459,12 @@ class Handler(BaseHTTPRequestHandler):
             with database() as db:
                 redtag_public.get(self, db, path)
             return
+        if path == safety_calendar.PREFIX or path.startswith(safety_calendar.PREFIX + '/'):
+            with database() as db:
+                session = self.authorize(db)
+                if session:
+                    safety_calendar.get(self, db, path, session[0])
+            return
         if path.startswith("/api/red-tags"):
             with database() as db:
                 session = self.authorize(db)
@@ -544,6 +552,7 @@ class Handler(BaseHTTPRequestHandler):
         assets['/reporting-push/sw.js'] = WEB / 'reporting-push-sw.js'
         assets['/flood-push/sw.js'] = WEB / 'reporting-push-sw.js'
         assets["/redtag-print.js"] = WEB / "redtag-print.js"
+        assets.update({"/safety-calendar.js": WEB / "safety-calendar.js", "/safety-calendar.css": WEB / "safety-calendar.css"})
         assets.update({'/monitoring-ui.js': WEB / 'monitoring-ui.js', '/monitoring.css': WEB / 'monitoring.css',
                        '/templates/hiyari-hatto.pdf': WEB / 'public' / 'templates' / 'hiyari-hatto.pdf'})
         assets.update({"/redtag-ui.js": WEB / "redtag-ui.js", "/redtag.css": WEB / "redtag.css"})
@@ -659,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
         self.change_request("PATCH")
 
     def do_DELETE(self) -> None:
-        if not re.fullmatch(r'/api/red-tags/\d+', urlsplit(self.path).path):
+        if not re.fullmatch(r'/api/red-tags/\d+|/api/safety-calendar/events/\d+', urlsplit(self.path).path):
             self.error_json(404, 'Not found.')
             return
         self.change_request('DELETE')
@@ -704,6 +713,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/api/red-tags"):
                 redtag.change(self, db, path, method, data, user)
+                return
+            if path.startswith(safety_calendar.PREFIX + '/'):
+                safety_calendar.change(self, db, path, method, data, user)
                 return
             if path.startswith('/api/reporting/'):
                 reporting.change(self, db, path, method, data, user)
@@ -1383,6 +1395,7 @@ def main() -> None:
     if appsheet_redtag.configured():  # AppSheet Red Tag migration sync; off once the setting is removed
         Thread(target=appsheet_redtag.run_sync, args=(database, photo_sync_stop),
                name='she-appsheet-redtag', daemon=True).start()
+    safety_calendar.start(database, photo_sync_stop)
     print(f"SHE Digital listening on port {PORT}", flush=True)
     try:
         server.serve_forever()

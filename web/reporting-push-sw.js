@@ -1,5 +1,7 @@
-/* Each notification type uses its own subscription scope. */
-const floodScope = new URL(self.registration.scope).pathname === '/flood-push/';
+/* Each notification type uses its own subscription scope. The SHE report scope also carries the
+   8am Safety Calendar digest, which opens the calendar on that day. */
+const floodScope = Boolean(self.registration.scope) && new URL(self.registration.scope).pathname === '/flood-push/';
+const CALENDAR = /^\/#\/safety-calendar(?:\?date=20\d{2}-\d{2}-\d{2})?$/;
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('push', event => {
@@ -7,7 +9,7 @@ self.addEventListener('push', event => {
   try { payload = event.data?.json() || {}; } catch { /* Show a generic report alert. */ }
   const id = Number(payload.report_id);
   const reportUrl = Number.isSafeInteger(id) && id > 0 ? '/#/reporting-inbox/' + id : '/#/reporting-inbox';
-  const url = floodScope ? '/#/flood-alert' : reportUrl;
+  const url = floodScope ? '/#/flood-alert' : CALENDAR.test(payload.url || '') ? payload.url : reportUrl;
   event.waitUntil(self.registration.showNotification(payload.title || (floodScope ? 'Flood detected' : 'New Report to SHE'), {
     body: payload.body || (floodScope ? 'Open SHE Digital to view the flood alert.' : 'A new report is waiting in the SHE inbox.'),
     icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
@@ -17,7 +19,7 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const path = event.notification.data?.url;
-  const reportPath = /^\/#\/reporting-inbox(?:\/\d+)?$/.test(path || '') ? path : '/#/reporting-inbox';
+  const reportPath = /^\/#\/reporting-inbox(?:\/\d+)?$/.test(path || '') || CALENDAR.test(path || '') ? path : '/#/reporting-inbox';
   const url = new URL(floodScope ? '/#/flood-alert' : reportPath, self.location.origin).href;
   event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(async clients => {
     for (const client of clients) {

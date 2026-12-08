@@ -67,6 +67,18 @@ def init(db):
         CREATE TABLE IF NOT EXISTS calendar_digests (
             day TEXT PRIMARY KEY, event_count INTEGER NOT NULL, sent_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS calendar_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS calendar_event_people (
+            event_id INTEGER NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            added_at INTEGER NOT NULL,
+            PRIMARY KEY (event_id, user_id));
+        CREATE INDEX IF NOT EXISTS calendar_event_people_user ON calendar_event_people(user_id);
+        CREATE TABLE IF NOT EXISTS calendar_push_subscriptions (
+            endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            subscription_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS calendar_person_reminders (
+            day TEXT NOT NULL, user_id INTEGER NOT NULL, sent_at INTEGER NOT NULL, PRIMARY KEY (day, user_id));
     ''')
     if created:
         seed_december_2026(db)
@@ -175,15 +187,143 @@ def holidays_between(db, start, end):
         (start.isoformat(), end.isoformat()))]
 
 
+def with_people(db, events):
+    """Attach the people added to each event: [{id, name}], in the order they were added."""
+    if not events:
+        return events
+    ids = [e['id'] for e in events]
+    people = {}
+    for r in db.execute(f'SELECT p.event_id,u.id,u.display_name FROM calendar_event_people p JOIN users u ON u.id=p.user_id '
+                        f'WHERE p.event_id IN ({",".join("?" * len(ids))}) ORDER BY p.added_at,u.display_name', ids):
+        people.setdefault(r['event_id'], []).append(dict(id=r['id'], name=r['display_name']))
+    for e in events:
+        e['people'] = people.get(e['id'], [])
+    return events
+
+
+def one_event(db, event_id):
+    row = db.execute('SELECT * FROM calendar_events WHERE id=?', (event_id,)).fetchone()
+    return with_people(db, [public_event(row)])[0] if row else None
+
+
 def events_between(db, start, end):
-    return [public_event(r) for r in db.execute(
+    return with_people(db, [public_event(r) for r in db.execute(
         "SELECT * FROM calendar_events WHERE event_date>=? AND event_date<=? "
         "ORDER BY event_date, category!='holiday', all_day DESC, start_time IS NULL, start_time, id",
-        (start.isoformat(), end.isoformat()))]
+        (start.isoformat(), end.isoformat()))])
 
 
 def editor(user):
     return user['role'] in ('admin', 'executive')
+
+
+def people_manager(user):
+    """Safety Committee adds people to events; Executives and Admins can too."""
+    return user['role'] in ('admin', 'executive', 'safety_committee')
+
+
+# ---------- People and their phone notices ----------
+
+def short_day(key):
+    day = date.fromisoformat(key)
+    return f'{day.strftime("%a")} {day.day} {day.strftime("%b")}'
+
+
+def event_when(event):
+    when = short_day(event['date'])
+    if event['start_time'] and not event['all_day']:
+        when += ', ' + clock(event['start_time']) + (f'–{clock(event["end_time"])}' if event['end_time'] else '')
+    return when
+
+
+def notice(event, kind):
+    """Phone notice for people on an event: added to it, or its date or time changed."""
+    where = f' · {event["section"]}' if event['section'] else ''
+    title = f"You're in: {event['title']}" if kind == 'added' else f"Updated: {event['title']}"
+    body = (event_when(event) if kind == 'added' else 'Now ' + event_when(event)) + where
+    return dict(title=title[:120], body=body, tag=f'she-calendar-event-{event["id"]}',
+                url=f'/#/safety-calendar?date={event["date"]}')
+
+
+def notify_people(db, user_ids, message):
+    """Send in the background after the change is saved, so a slow phone service never delays the page."""
+    if not user_ids or reporting_alerts.webpush is None:
+        return
+    path = db.execute('PRAGMA database_list').fetchone()[2]
+    if path:
+        reporting_alerts.WORKERS.submit(_send_people, path, list(user_ids), message)
+
+
+def _send_people(db_path, user_ids, message):
+    import sqlite3
+    from contextlib import closing
+    try:
+        with closing(sqlite3.connect(db_path, timeout=15)) as db:
+            db.row_factory = sqlite3.Row
+            reporting_alerts.send_to_users(db, 'calendar_push_subscriptions', user_ids, message)
+    except Exception:
+        LOG.exception('Safety Calendar notice failed for %s.', message.get('tag'))
+
+
+def active_people(db):
+    return [dict(id=r['id'], name=r['display_name'], role=r['role']) for r in db.execute(
+        'SELECT id,display_name,role FROM users WHERE active=1 ORDER BY display_name COLLATE NOCASE,id')]
+
+
+def set_people(h, db, event_id, data, user):
+    row = db.execute('SELECT * FROM calendar_events WHERE id=?', (event_id,)).fetchone()
+    if not row:
+        h.error_json(404, 'This event was deleted. Refresh the calendar.')
+        return
+    if row['category'] == 'holiday':
+        raise ValueError('People cannot be added to a public holiday.')
+    ids = data.get('user_ids')
+    if not isinstance(ids, list) or len(ids) > 200 or any(type(i) is not int for i in ids):
+        raise ValueError('Choose people from the list.')
+    wanted = set(ids)
+    active = {r['id'] for r in db.execute(
+        f'SELECT id FROM users WHERE active=1 AND id IN ({",".join("?" * len(wanted)) or "NULL"})', list(wanted))}
+    if active != wanted:
+        raise ValueError('Some of those people are no longer active. Refresh and choose again.')
+    current = {r['user_id'] for r in db.execute('SELECT user_id FROM calendar_event_people WHERE event_id=?', (event_id,))}
+    added, removed = wanted - current, current - wanted
+    stamp = int(time.time())
+    db.executemany('INSERT INTO calendar_event_people VALUES(?,?,?,?)', [(event_id, i, user['id'], stamp) for i in sorted(added)])
+    db.executemany('DELETE FROM calendar_event_people WHERE event_id=? AND user_id=?', [(event_id, i) for i in removed])
+    db.commit()
+    event = one_event(db, event_id)
+    # Only upcoming events are worth a phone notice.
+    if added and event['date'] >= today().isoformat() and not event['done']:
+        notify_people(db, sorted(added), notice(event, 'added'))
+    h.send_json(200, dict(event=event, added=sorted(added), removed=sorted(removed)))
+
+
+def my_events(db, user, limit=5):
+    rows = db.execute('SELECT e.* FROM calendar_events e JOIN calendar_event_people p ON p.event_id=e.id '
+                      "WHERE p.user_id=? AND e.event_date>=? AND e.done=0 "
+                      'ORDER BY e.event_date, e.all_day DESC, e.start_time IS NULL, e.start_time, e.id LIMIT ?',
+                      (user['id'], today().isoformat(), limit))
+    return with_people(db, [public_event(r) for r in rows])
+
+
+def push_change(h, db, path, data, user):
+    if path.endswith('/unsubscribe'):
+        endpoint = data.get('endpoint')
+        if not isinstance(endpoint, str):
+            raise ValueError('Invalid subscription.')
+        db.execute('DELETE FROM calendar_push_subscriptions WHERE user_id=? AND endpoint=?', (user['id'], endpoint))
+        db.commit()
+        h.send_json(200, dict(ok=True))
+        return
+    if not reporting_alerts.push_config(db)['enabled']:
+        h.error_json(503, 'Phone notifications are not set up on the server yet.')
+        return
+    subscription = reporting_alerts.valid_subscription(data.get('subscription'))
+    db.execute('INSERT INTO calendar_push_subscriptions VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET '
+               'user_id=excluded.user_id,subscription_json=excluded.subscription_json',
+               (subscription['endpoint'], user['id'], json.dumps(subscription)))
+    db.commit()
+    h.send_json(201, dict(ok=True))
 
 
 def get(h, db, path, user):
@@ -192,6 +332,18 @@ def get(h, db, path, user):
         events = [e for e in events_between(db, day, day) if e['category'] != 'holiday']
         h.send_json(200, dict(date=day.isoformat(), events=events, holidays=holidays_on(db, day),
                               working_day=working_day(db, day)))
+        return
+    if path == PREFIX + '/mine':
+        h.send_json(200, dict(events=my_events(db, user), today=today().isoformat()))
+        return
+    if path == PREFIX + '/push':
+        h.send_json(200, reporting_alerts.push_config(db))
+        return
+    if path == PREFIX + '/people':
+        if not people_manager(user):
+            h.error_json(403, 'Only the Safety Committee, Executives and Admins add people to events.')
+            return
+        h.send_json(200, dict(people=active_people(db)))
         return
     if path != PREFIX:
         h.error_json(404, 'Not found.')
@@ -206,10 +358,25 @@ def get(h, db, path, user):
         h.error_json(400, str(error))
         return
     h.send_json(200, dict(events=events_between(db, start, end), holidays=holidays_between(db, start, end),
-                          today=today().isoformat(), can_edit=editor(user), digest_hour=DIGEST_HOUR, state=STATE))
+                          today=today().isoformat(), can_edit=editor(user),
+                          can_add_people=people_manager(user), digest_hour=DIGEST_HOUR, state=STATE))
 
 
 def change(h, db, path, method, data, user):
+    try:
+        if method == 'POST' and path in (PREFIX + '/push/subscribe', PREFIX + '/push/unsubscribe'):
+            push_change(h, db, path, data, user)
+            return
+        match = re.fullmatch(PREFIX + r'/events/(\d+)/people', path)
+        if match and method == 'PATCH':
+            if not people_manager(user):
+                h.error_json(403, 'Only the Safety Committee, Executives and Admins add people to events.')
+                return
+            set_people(h, db, int(match[1]), data, user)
+            return
+    except ValueError as error:
+        h.error_json(400, str(error))
+        return
     if not editor(user):
         h.error_json(403, 'Only Executives and Admins can change the Safety Calendar.')
         return
@@ -250,7 +417,7 @@ def create(h, db, data, user):
     db.commit()
     rows = db.execute(f'SELECT * FROM calendar_events WHERE id IN ({",".join("?" * len(ids))}) ORDER BY event_date', ids)
     warnings = [w for w in (day_warning(db, day) for day in days) if w] if event['category'] != 'holiday' else []
-    h.send_json(201, dict(events=[public_event(r) for r in rows], warnings=warnings[:3]))
+    h.send_json(201, dict(events=with_people(db, [public_event(r) for r in rows]), warnings=warnings[:3]))
 
 
 def update(h, db, event_id, data):
@@ -267,8 +434,16 @@ def update(h, db, event_id, data):
     db.commit()
     moved = event['date'] != row['event_date'] and event['category'] != 'holiday'
     warning = day_warning(db, date.fromisoformat(event['date'])) if moved else ''
-    h.send_json(200, dict(event=public_event(db.execute('SELECT * FROM calendar_events WHERE id=?', (event_id,)).fetchone()),
-                          warnings=[warning] if warning else []))
+    saved = one_event(db, event_id)
+    if event['category'] == 'holiday':
+        db.execute('DELETE FROM calendar_event_people WHERE event_id=?', (event_id,))
+        db.commit()
+        saved['people'] = []
+    # People on the event hear about a new date or time, not about wording or Done changes.
+    retimed = (event['date'], event['start_time'], event['end_time']) != (row['event_date'], row['start_time'], row['end_time'])
+    if retimed and saved['people'] and not saved['done'] and saved['date'] >= today().isoformat():
+        notify_people(db, [p['id'] for p in saved['people']], notice(saved, 'updated'))
+    h.send_json(200, dict(event=saved, warnings=[warning] if warning else []))
 
 
 def delete(h, db, event_id, data):
@@ -414,6 +589,34 @@ def start(database, stop):
     return worker
 
 
+def run_person_reminders(db, now=None, send=None):
+    """From 8am every day, each person on today's open events gets one reminder listing them.
+    Weekends and holidays included: they are attending. Returns {user_id: message}."""
+    moment = datetime.fromtimestamp(now if now is not None else time.time(), MALAYSIA)
+    day = moment.date().isoformat()
+    if moment.hour < DIGEST_HOUR:
+        return {}
+    rows = db.execute("SELECT p.user_id,e.* FROM calendar_event_people p JOIN calendar_events e ON e.id=p.event_id "
+                      "JOIN users u ON u.id=p.user_id WHERE e.event_date=? AND e.done=0 AND e.category!='holiday' AND u.active=1 "
+                      "AND NOT EXISTS (SELECT 1 FROM calendar_person_reminders r WHERE r.day=? AND r.user_id=p.user_id) "
+                      "ORDER BY p.user_id, e.all_day DESC, e.start_time IS NULL, e.start_time, e.id", (day, day)).fetchall()
+    people = {}
+    for r in rows:
+        people.setdefault(r['user_id'], []).append(public_event(r))
+    sent = {}
+    for user_id, events in people.items():
+        if not db.execute('INSERT OR IGNORE INTO calendar_person_reminders VALUES(?,?,?)',
+                          (day, user_id, int(moment.timestamp()))).rowcount:
+            continue
+        db.commit()
+        message = digest_message(moment.date(), events)
+        message.update(title=f"Today you're in {len(events)} SHE event{'s' if len(events) != 1 else ''}",
+                       tag=f'she-calendar-mine-{day}')
+        (send or (lambda m, u=user_id: reporting_alerts.send_to_users(db, 'calendar_push_subscriptions', [u], m)))(message)
+        sent[user_id] = message
+    return sent
+
+
 def run_scheduler(database, stop, interval=60):
     """Background loop: refresh holidays daily and send the morning digest. The first check runs a few
     seconds after startup, so a server that stops straight away never touches the database."""
@@ -424,6 +627,7 @@ def run_scheduler(database, stop, interval=60):
             with database() as db:
                 refresh_holidays(db)
                 run_digest(db)
+                run_person_reminders(db)
         except Exception:
             LOG.exception('Safety Calendar scheduler failed; retrying.')
 

@@ -50,6 +50,8 @@ const SafetyCalendar = (() => {
   const holidaysOn = key => (state.data?.holidays || []).filter(h => h.date === key);
   const isHoliday = key => holidaysOn(key).some(h => !h.hidden) || eventsOn(key).some(e => e.category === 'holiday');
   const canEdit = () => Boolean(state.data?.can_edit);
+  const canAddPeople = () => Boolean(state.data?.can_add_people);
+  const mine = e => (e.people || []).some(p => p.id === currentUser?.id);
 
   async function load({quiet = false} = {}) {
     const asked = state.month, seq = ++state.seq, local = state.local, [from, to] = range(asked);
@@ -89,7 +91,7 @@ const SafetyCalendar = (() => {
   /* ---------- Month grid ---------- */
   function chip(e) {
     const time = e.all_day || !e.start_time ? '' : `<span class="cal-chip-time">${esc(clock(e.start_time))}</span>`;
-    return `<button type="button" class="cal-chip is-${e.category}${e.done ? ' is-done' : ''}" data-chip="${e.id}" title="${esc(when(e) + ' ' + e.title + (e.done ? ' (Done)' : ''))}">${time}<span class="cal-chip-title">${esc(e.title)}</span></button>`;
+    return `<button type="button" class="cal-chip is-${e.category}${e.done ? ' is-done' : ''}${mine(e) ? ' is-mine' : ''}" data-chip="${e.id}" title="${esc(when(e) + ' ' + e.title + (e.done ? ' (Done)' : '') + (mine(e) ? ' (you are in this)' : ''))}">${time}<span class="cal-chip-title">${esc(e.title)}</span></button>`;
   }
   function cell(key) {
     const now = state.data.today, inMonth = key.startsWith(state.month), list = eventsOn(key);
@@ -126,7 +128,11 @@ const SafetyCalendar = (() => {
         <span class="cal-event-kind">${esc(CATEGORIES[e.category])}${e.series_id ? ' <span title="Repeats weekly">· weekly</span>' : ''}</span>
       </header>
       <h3>${esc(e.title)}</h3>
+      ${mine(e) ? '<p class="cal-mine-tag">You’re in this</p>' : ''}
       <dl>${detail('Section', e.section)}${detail('Participants', e.participants)}${detail(e.category === 'monitoring' ? 'Consultant' : 'Trainer / consultant', e.trainer)}${detail('Notes', e.notes)}</dl>
+      ${(e.people || []).length || canAddPeople() ? `<div class="cal-people"><span class="cal-people-label">People</span>
+        <span class="cal-people-list">${(e.people || []).length ? e.people.map(p => `<span class="cal-person${p.id === currentUser?.id ? ' is-me' : ''}">${esc(p.name)}</span>`).join('') : '<span class="cal-people-none">No one added yet</span>'}</span>
+        ${canAddPeople() && e.id > 0 ? `<button type="button" class="cal-text-button" data-people="${e.id}">${(e.people || []).length ? 'Change people' : 'Add people'}</button>` : ''}</div>` : ''}
       <footer>
         ${edit ? `<label class="cal-done"><input type="checkbox" data-done="${e.id}" ${e.done ? 'checked' : ''}><span>Done</span></label>`
                : e.done ? '<span class="cal-done-badge">Done</span>' : ''}
@@ -302,6 +308,121 @@ const SafetyCalendar = (() => {
     });
   }
 
+  /* ---------- People on an event (Safety Committee, Executives, Admins) ---------- */
+  let peopleCache = null;
+  async function choosePeople(id) {
+    const e = find(id);
+    if (!e) return;
+    modalBody.innerHTML = `<h2 id="modalTitle">People for ${esc(e.title)}</h2><p class="modal-description">${esc(longDay(e.date))}${e.start_time && !e.all_day ? ', ' + esc(when(e)) : ''}. Everyone you add gets a phone notification now and a reminder at 8am on the day.</p><div data-people-body>${SHEUI.skeleton('list', 3, 'Loading people')}</div>`;
+    modalBackdrop.hidden = false;
+    try { peopleCache = peopleCache || (await api('/api/safety-calendar/people')).people; }
+    catch (error) { modalBody.querySelector('[data-people-body]').innerHTML = `<p class="form-error">${esc(error.message)}</p>`; return; }
+    if (!modalBody.querySelector('[data-people-body]')) return;
+    const chosen = new Set((e.people || []).map(p => p.id));
+    const roles = {admin: 'Administrator', executive: 'Executive', user: 'User', safety_committee: 'Safety Committee'};
+    modalBody.querySelector('[data-people-body]').innerHTML = `<form class="stacked-form cal-people-form" id="calendarPeople">
+      <label>Find a person<input type="search" name="find" placeholder="Type a name" autocomplete="off"></label>
+      <p class="cal-people-count" data-count role="status"></p>
+      <ul class="cal-people-pick">${peopleCache.map(p => `<li data-name="${esc(p.name.toLowerCase())}"><label class="cal-check"><input type="checkbox" value="${p.id}" ${chosen.has(p.id) ? 'checked' : ''}><span>${esc(p.name)}<small>${roles[p.role] || ''}</small></span></label></li>`).join('')}</ul>
+      <div class="form-error" id="modalError" role="alert" hidden></div>
+      <div class="modal-actions"><button type="button" class="secondary-button" data-cancel>Cancel</button><button type="submit" class="primary-button">Save people</button></div></form>`;
+    const f = modalBody.querySelector('#calendarPeople');
+    const count = () => { const n = f.querySelectorAll('.cal-people-pick input:checked').length; f.querySelector('[data-count]').textContent = n ? `${n} ${n === 1 ? 'person' : 'people'} chosen` : 'No one chosen'; };
+    count();
+    f.addEventListener('change', count);
+    f.find.addEventListener('input', () => { const q = f.find.value.trim().toLowerCase(); f.querySelectorAll('.cal-people-pick li').forEach(li => { li.hidden = q && !li.dataset.name.includes(q); }); });
+    f.querySelector('[data-cancel]').onclick = closeModal;
+    f.find.focus();
+    f.addEventListener('submit', event => {
+      event.preventDefault();
+      const ids = [...f.querySelectorAll('.cal-people-pick input:checked')].map(i => Number(i.value));
+      const names = new Map(peopleCache.map(p => [p.id, p.name]));
+      const before = new Set((e.people || []).map(p => p.id)), added = ids.filter(i => !before.has(i)).length;
+      dismissModal();
+      optimistic(() => { const x = find(e.id); if (x) x.people = ids.map(i => (x.people || []).find(p => p.id === i) || {id: i, name: names.get(i) || ''}); },
+        () => api(`/api/safety-calendar/events/${e.id}/people`, 'PATCH', {user_ids: ids}),
+        result => { const x = find(e.id); if (x) x.people = result.event.people; })
+        .then(() => notify(added ? `People saved. A phone notification goes to ${added === 1 ? 'the new person' : 'the ' + added + ' new people'} where event notifications are on.` : 'People saved.')).catch(() => {});
+    });
+  }
+
+  /* ---------- Event notifications on this phone (any account) ---------- */
+  const PUSH_SCOPE = '/calendar-push/';
+  const BELL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>';
+  async function deviceSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+    const registration = await navigator.serviceWorker.getRegistration(PUSH_SCOPE);
+    return registration ? registration.pushManager.getSubscription() : null;
+  }
+  async function alertsOn() {
+    try { return 'Notification' in window && Notification.permission === 'granted' && Boolean(await deviceSubscription()); }
+    catch { return false; }
+  }
+  async function syncBell() {
+    const bell = document.getElementById('eventBell');
+    if (!bell || !currentUser) return;
+    const on = await alertsOn();
+    bell.hidden = false;
+    bell.classList.toggle('is-off', !on);
+    bell.setAttribute('aria-label', on ? 'Event notifications are on. Open settings.' : 'Event notifications are off. Turn them on in settings.');
+    bell.title = on ? 'Event notifications on' : 'Turn on event notifications';
+    document.querySelectorAll('[data-event-alerts]').forEach(card => paintSettings(card, on));
+  }
+  function paintSettings(card, on) {
+    const toggle = card.querySelector('[data-event-alerts-toggle]');
+    toggle.setAttribute('aria-checked', String(on));
+    card.querySelector('[data-event-alerts-state]').textContent = on ? 'On for this phone' : 'Off for this phone';
+  }
+  function settingsCard() {
+    return `<section class="settings-card event-alerts-card" id="eventNotifications" data-event-alerts>
+      <div class="event-alerts-head"><span class="event-alerts-bell">${BELL}</span><div><h2>Event notifications</h2><p>Get a phone notification when you're added to a Safety Calendar event, and a reminder at 8am on the day.</p></div></div>
+      <button type="button" class="event-alerts-switch" role="switch" aria-checked="false" data-event-alerts-toggle><span class="event-alerts-track"><i></i></span><span data-event-alerts-state>Off for this phone</span></button>
+      <p class="field-hint">Turn this on for each phone you use. On iPhone, install SHE Digital to the Home Screen first (see below), then open it from there.</p>
+      <p class="event-alerts-status" data-event-alerts-status role="status"></p>
+    </section>`;
+  }
+  async function turnOn() {
+    const subscription = await SHEReportAlerts.subscribeDevice(PUSH_SCOPE, () => api('/api/safety-calendar/push'));
+    await api('/api/safety-calendar/push/subscribe', 'POST', {subscription: subscription.toJSON()});
+  }
+  async function turnOff() {
+    const subscription = await deviceSubscription();
+    if (subscription) {
+      await api('/api/safety-calendar/push/unsubscribe', 'POST', {endpoint: subscription.endpoint});
+      await subscription.unsubscribe();
+    }
+  }
+  function bindSettings(root) {
+    const card = root.querySelector('[data-event-alerts]');
+    if (!card) return;
+    const toggle = card.querySelector('[data-event-alerts-toggle]'), status = card.querySelector('[data-event-alerts-status]');
+    toggle.addEventListener('click', async () => {
+      const wanted = toggle.getAttribute('aria-checked') !== 'true';
+      toggle.disabled = true; status.textContent = '';
+      paintSettings(card, wanted);
+      try {
+        if (wanted) await turnOn(); else await turnOff();
+        notify(wanted ? 'Event notifications enabled on this phone.' : 'Event notifications turned off on this phone.');
+      } catch (error) { status.textContent = error.message; }
+      finally { toggle.disabled = false; syncBell(); }
+    });
+    if (location.hash.includes('notifications')) requestAnimationFrame(() => card.scrollIntoView({block: 'center', behavior: moving() ? 'smooth' : 'auto'}));
+    syncBell();
+  }
+
+  /* ---------- My upcoming events (home pages) ---------- */
+  async function loadMine(host) {
+    if (!host) return;
+    try {
+      const result = await api('/api/safety-calendar/mine');
+      if (!host.isConnected) return;
+      if (!result.events.length) { host.hidden = true; return; }
+      host.hidden = false;
+      host.innerHTML = `<div class="exec-section-heading"><h2>My upcoming events</h2><a href="#/safety-calendar">Open calendar</a></div>
+        <ul class="cal-home-list">${result.events.map(e => `<li class="is-${e.category}"><a href="#/safety-calendar?date=${e.date}"><span>${esc(e.date === result.today ? 'Today' : utc(e.date).toLocaleDateString('en-MY', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}))}${e.start_time && !e.all_day ? '<br>' + esc(clock(e.start_time)) : ''}</span><strong>${esc(e.title)}</strong>${e.section ? `<small>${esc(e.section)}</small>` : ''}</a></li>`).join('')}</ul>`;
+    } catch { host.hidden = true; }
+  }
+
   /* ---------- Morning alert opt-in (Executives) ---------- */
   function alertStrip() {
     if (currentUser?.role !== 'executive') return '';
@@ -340,6 +461,8 @@ const SafetyCalendar = (() => {
       if (edit) { form(find(edit.dataset.edit)); return; }
       const del = t.closest('[data-delete]');
       if (del) { removeEvent(del.dataset.delete); return; }
+      const people = t.closest('[data-people]');
+      if (people) { choosePeople(people.dataset.people); return; }
       const holiday = t.closest('[data-holiday]');
       if (holiday) { hideHoliday(holiday.dataset.holiday, holiday.dataset.holidayName, holiday.dataset.hidden !== '1'); return; }
       const push = t.closest('[data-cal-push]');
@@ -419,5 +542,5 @@ const SafetyCalendar = (() => {
     } catch { host.hidden = true; }
   }
 
-  return {render, loadTodayCard};
+  return {render, loadTodayCard, loadMine, settingsCard, bindSettings, syncBell, BELL};
 })();

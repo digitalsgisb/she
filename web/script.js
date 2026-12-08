@@ -86,7 +86,7 @@ const routes = {
 
 
 /* Safety Committee accounts work on Red Tag and Air Leak only; the server refuses the other modules too. */
-const committeeRoutes=['home','red-tag-home','red-tag','red-tag-pic','red-tag-monthly','air-leak-home','air-leak','account','reporting-inbox'];  // reporting-inbox: an Air Leak report's follow-up page only
+const committeeRoutes=['home','red-tag-home','red-tag','red-tag-pic','red-tag-monthly','air-leak-home','air-leak','safety-calendar','account','reporting-inbox'];  // reporting-inbox: an Air Leak report's follow-up page only
 function canAccessRoute(key) {
   if (!currentUser) return false;
   if(currentUser.role==='safety_committee'&&!committeeRoutes.includes(key))return false;
@@ -209,7 +209,7 @@ function addPasswordToggles(root) {
 
 function installHelpCard() {
   if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) return '';
-  return `<section class="settings-card install-card"><h2>Use SHE Digital on your phone</h2><p>Add it to your Home Screen for quick access. Signing in and submitting need internet.</p><button class="primary-button" type="button" data-install-app ${installPrompt ? '' : 'hidden'}>Install app</button><div class="install-instructions"><strong>iPhone or iPad</strong><span>Open this site in Safari, tap Share, then Add to Home Screen.</span><strong>Android</strong><span>Open this site in Chrome and use Install app or Add to Home screen from the browser menu.</span></div></section>`;
+  return `<section class="settings-card install-card"><h2>Use SHE Digital on your phone</h2><p>Add it to your Home Screen for quick access. Signing in and submitting need internet.</p><button class="primary-button" type="button" data-install-app>Install app</button><div class="install-instructions"><strong>iPhone or iPad</strong><span>Open this site in Safari, tap Share, then Add to Home Screen.</span><strong>Android</strong><span>Open this site in Chrome and use Install app or Add to Home screen from the browser menu.</span></div></section>`;
 }
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -263,7 +263,7 @@ function renderCommitteeNav(active) {
   const module=safetyModule(active);
   const link=(href,label,symbol,selected)=>`<a class="nav-link ${selected?'active':''}" href="#/${href}" ${selected?'aria-current="page"':''}><span class="link-icon">${icon(symbol)}</span><span>${label}</span>${icon('chevron',16)}</a>`;
   nav.innerHTML=link('home','Home','grid',active==='home')+link('red-tag-home','Red Tag','tag',module==='red-tag')
-    +link('air-leak-home','Air Leak','droplet',['air-leak','reporting-inbox'].includes(module))+link('account','My Account','person',active==='account');
+    +link('air-leak-home','Air Leak','droplet',['air-leak','reporting-inbox'].includes(module))+link('safety-calendar','Safety Calendar','calendar',active==='safety-calendar')+link('account','My Account','person',active==='account');
 }
 
 function renderNav(active) {
@@ -332,7 +332,7 @@ function renderHome() {
   if(currentUser.role==='safety_committee')return renderCommitteeHome();
   if(['admin','executive'].includes(currentUser.role))return renderExecutiveHome();
   const links = [['red-tag','Record a hazard and follow up on findings.'],['air-leak','Report a leak and issue a maintenance work order.'],['red-tag-pic','View findings assigned to you.'],['daily-safety-patrol','Complete a safety inspection.'],['patrol-overview','Review your submitted patrols.'],['hiyari-hatto','Report a near miss.'],['work-orders','Follow up on SHE work orders.']];
-  return `<div class="page inner-page home-page"><div class="page-heading"><h1>Home</h1></div><div class="home-actions">${links.map(([key,detail])=>`<a class="module-card" href="#/${moduleEntryRoute(key)}"><span class="module-icon">${icon(routes[key].icon,24)}</span><span class="module-copy"><strong>${routes[key].title}</strong><span>${detail}</span></span><span class="module-arrow">${icon('chevron',20)}</span></a>`).join('')}</div>${['admin','executive'].includes(currentUser.role)?'<a class="secondary-button home-dashboard-link" href="#/dashboard">Open dashboards →</a>':''}</div>`;
+  return `<div class="page inner-page home-page"><div class="page-heading"><h1>Home</h1></div><section class="my-events" data-my-events hidden aria-live="polite"></section><div class="home-actions">${links.map(([key,detail])=>`<a class="module-card" href="#/${moduleEntryRoute(key)}"><span class="module-icon">${icon(routes[key].icon,24)}</span><span class="module-copy"><strong>${routes[key].title}</strong><span>${detail}</span></span><span class="module-arrow">${icon('chevron',20)}</span></a>`).join('')}</div>${['admin','executive'].includes(currentUser.role)?'<a class="secondary-button home-dashboard-link" href="#/dashboard">Open dashboards →</a>':''}</div>`;
 }
 
 function renderExecutiveHome() {
@@ -357,7 +357,7 @@ async function loadExecutiveOverview() {
 
 function renderCommitteeHome() {
   const day=new Intl.DateTimeFormat('en-MY',{timeZone:'Asia/Kuala_Lumpur',weekday:'long',day:'numeric',month:'short'}).format(new Date());
-  return `<div class="page inner-page home-page committee-page committee-home"><header class="committee-home-heading"><h1>Hello, ${escapeHtml(currentUser.display_name.split(' ')[0])}<span class="committee-wave" aria-hidden="true">✦</span></h1><p>${escapeHtml(day)}</p></header><div class="home-actions committee-home-actions"><a class="committee-home-feature" href="#/red-tag-home"><span class="committee-feature-top">${icon('shield',32)}</span><h2>A small finding.<br>A safer tomorrow.</h2><p>Spot a hazard, add a photo,<br>and get the right person involved.</p><span class="committee-feature-cta">${icon('tag',19)} Open Red Tag ${icon('arrow',19)}</span></a><a class="committee-air-card" href="#/air-leak-home"><span class="committee-air-symbol">${icon('droplet',28)}</span><span><strong>Hear an air leak?</strong><span>Report it. We’ll issue the work order.</span></span>${icon('arrow',21)}</a></div><section class="committee-quick-section"><div class="committee-list-heading"><h2>Keep things moving</h2></div><div class="committee-quick-grid"><a href="#/red-tag-pic">${icon('tag',23)}<strong>My actions</strong><span>Follow up on assigned findings</span>${icon('arrow',16)}</a><a href="#/air-leak?view=active">${icon('droplet',23)}<strong>Active air leaks</strong><span>See what maintenance is fixing</span>${icon('arrow',16)}</a></div></section><section class="committee-how"><span>${icon('shield',21)}</span><div><strong>Good observations make a difference.</strong><p>Notice it. Share it. Follow it through.<br>Red Tag and Air Leak are a tap away in More.</p></div></section></div>`;
+  return `<div class="page inner-page home-page committee-page committee-home"><header class="committee-home-heading"><h1>Hello, ${escapeHtml(currentUser.display_name.split(' ')[0])}<span class="committee-wave" aria-hidden="true">✦</span></h1><p>${escapeHtml(day)}</p></header><div class="home-actions committee-home-actions"><a class="committee-home-feature" href="#/red-tag-home"><span class="committee-feature-top">${icon('shield',32)}</span><h2>A small finding.<br>A safer tomorrow.</h2><p>Spot a hazard, add a photo,<br>and get the right person involved.</p><span class="committee-feature-cta">${icon('tag',19)} Open Red Tag ${icon('arrow',19)}</span></a><a class="committee-air-card" href="#/air-leak-home"><span class="committee-air-symbol">${icon('droplet',28)}</span><span><strong>Hear an air leak?</strong><span>Report it. We’ll issue the work order.</span></span>${icon('arrow',21)}</a></div><section class="committee-quick-section"><section class="my-events" data-my-events hidden aria-live="polite"></section><div class="committee-list-heading"><h2>Keep things moving</h2></div><div class="committee-quick-grid"><a href="#/red-tag-pic">${icon('tag',23)}<strong>My actions</strong><span>Follow up on assigned findings</span>${icon('arrow',16)}</a><a href="#/air-leak?view=active">${icon('droplet',23)}<strong>Active air leaks</strong><span>See what maintenance is fixing</span>${icon('arrow',16)}</a></div></section><section class="committee-how"><span>${icon('shield',21)}</span><div><strong>Good observations make a difference.</strong><p>Notice it. Share it. Follow it through.<br>Red Tag and Air Leak are a tap away in More.</p></div></section></div>`;
 }
 
 function sectionCard(key, number, description) {
@@ -563,6 +563,12 @@ function showApp(session) {
   document.body.classList.toggle('committee-app',currentUser.role==='safety_committee');
   if (canAccessRoute('work-orders')) cmmsStart();
   csrfToken = session.csrf_token;
+  if (!document.getElementById('eventBell')) {
+    const bell=document.createElement('a'); bell.id='eventBell'; bell.className='header-bell'; bell.href='#/account?notifications'; bell.hidden=true;
+    bell.innerHTML=SafetyCalendar.BELL+'<span class="header-bell-dot" aria-hidden="true"></span>';
+    document.querySelector('.topbar-right').prepend(bell);
+  }
+  SafetyCalendar.syncBell();
   if (!document.getElementById('reportNotificationButton')) {
     const button=document.createElement('button'); button.id='reportNotificationButton'; button.type='button'; button.className='secondary-button report-notification-button';
     document.querySelector('.topbar-right').prepend(button);
@@ -1039,7 +1045,7 @@ function renderPage() {
   breadcrumb.textContent = key === 'flood-alert' ? 'Flood' : routes[key].title;
   document.title = `${routes[key].title} · SHE Digital`;
   if(isSafetyModuleRoute(key))syncModuleTabs();
-  if (key === 'home') {content.innerHTML = renderHome();loadExecutiveOverview();SafetyCalendar.loadTodayCard(content.querySelector('[data-exec-calendar]'));}
+  if (key === 'home') {content.innerHTML = renderHome();loadExecutiveOverview();SafetyCalendar.loadTodayCard(content.querySelector('[data-exec-calendar]'));SafetyCalendar.loadMine(content.querySelector('[data-my-events]'));}
   else if (key === 'patrol-home') renderPatrolHome();
   else if(findingModuleHomes[key])renderFindingModuleHome(key);
   else if (key === 'air-leak') renderAirLeak();
@@ -1070,7 +1076,8 @@ function renderPage() {
   if (key === 'safety') loadSafetyPulse('safetyHomePulse');
   if (key === 'account') {
     addPasswordToggles(content);
-    content.querySelector('.narrow-page').insertAdjacentHTML('beforeend', installHelpCard());
+    content.querySelector('.narrow-page').insertAdjacentHTML('beforeend', SafetyCalendar.settingsCard() + installHelpCard());
+    SafetyCalendar.bindSettings(content);
   }
   window.scrollTo(0, 0);
   closeMenu();
@@ -1120,10 +1127,16 @@ document.getElementById('signOutButton').addEventListener('click', async () => {
 });
 
 content.addEventListener('click', event => {
-  if (event.target.closest('[data-install-app]') && installPrompt) {
-    installPrompt.prompt();
-    installPrompt = null;
-    event.target.closest('[data-install-app]').hidden = true;
+  if (event.target.closest('[data-install-app]')) {
+    if (installPrompt) {
+      installPrompt.prompt();
+      installPrompt = null;
+      event.target.closest('[data-install-app]').hidden = true;
+    } else {
+      // iPhone and some browsers have no install prompt: show the steps for this phone.
+      const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      notify(apple ? 'In Safari, tap Share, then Add to Home Screen.' : 'Open the browser menu (⋮) and choose Install app or Add to Home screen.');
+    }
   }
   if (event.target.closest('[data-create-user]')) openUserModal('create');
   const edit = event.target.closest('[data-edit-user]');

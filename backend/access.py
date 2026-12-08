@@ -20,7 +20,8 @@ MODULE_PREFIXES = ('/api/patrols', '/api/patrol-templates', '/api/cmms/', '/api/
                    '/api/safety-calendar')
 COMMITTEE_PATHS = re.compile(r'/api/reporting/(air-leak|submit|reports/\d+(/photos/[0-2])?)'
                              r'|/api/workspace/modules/(red-tag|air-leak)'
-                             r'|/api/flood-alerts/notifications')  # flood emergency pop-ups reach everyone
+                             r'|/api/flood-alerts/notifications'  # flood emergency pop-ups reach everyone
+                             r'|/api/safety-calendar(?:/[a-z0-9/-]*)?')  # view, add people; event edits are role-checked there
 
 
 # Air Leak follow-up shows the issued work order and its photos: read-only, and only for orders raised from an Air Leak report.

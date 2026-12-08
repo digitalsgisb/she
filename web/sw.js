@@ -1,4 +1,4 @@
-const CACHE = 'she-shell-design-system-v125';
+const CACHE = 'she-shell-design-system-v126';
 const ASSETS = ['/', '/styles.css', '/design-system.css', '/design-system.js', '/bottom-nav.js', '/glass.css', '/script.js', '/air-leak-ui.js', '/module-home-ui.js', '/patrol.js', '/patrol-tracker.js', '/redtag-tracker.js', '/redtag-tracker.css', '/redtag-monthly.js', '/redtag-monthly.css', '/safety-calendar.js', '/safety-calendar.css', '/redtag-print-page.js', '/media-picker.js', '/patrol-tracker.css', '/cmms-ui.js', '/report', '/reporting-ui.js', '/reporting-alerts.js', '/reporting.css', '/redtag-ui.js', '/redtag.css', '/statistics-ui.js', '/finding-detail.js', '/statistics.css', '/monitoring-ui.js', '/monitoring.css', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', event => {

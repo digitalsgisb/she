@@ -54,7 +54,7 @@ class SafetyCalendarTests(unittest.TestCase):
     def event(self, **extra):
         return {**dict(date='2027-03-03', title='SDY Gemba', category='gemba', start_time='11:30', section='FC'), **extra}
 
-    def test_december_board_is_imported_and_everyone_but_committee_can_view(self):
+    def test_december_board_is_imported_and_everyone_can_view(self):
         self.accounts()
         status, month, _ = self.request('/api/safety-calendar?from=2026-12-01&to=2026-12-31', cookie=self.worker)
         self.assertEqual(status, 200, month)
@@ -67,7 +67,7 @@ class SafetyCalendarTests(unittest.TestCase):
         self.assertTrue(next(e for e in month['events'] if e['date'] == '2026-12-02')['done'])
         self.assertEqual(next(e for e in month['events'] if e['date'] == '2026-12-11')['category'], 'holiday')
         self.assertTrue(self.request('/api/safety-calendar?from=2026-12-01&to=2026-12-31', cookie=self.exec)[1]['can_edit'])
-        self.assertEqual(self.request('/api/safety-calendar?from=2026-12-01&to=2026-12-31', cookie=self.committee)[0], 403)
+        self.assertEqual(self.request('/api/safety-calendar?from=2026-12-01&to=2026-12-31', cookie=self.committee)[0], 200)
         self.assertEqual(self.request('/api/safety-calendar?from=2026-12-01&to=2026-12-31')[0], 401)
         self.assertEqual(self.request('/api/safety-calendar?from=2026-12-01&to=2027-06-01', cookie=self.exec)[0], 400)
         self.assertEqual(self.request('/api/safety-calendar/today', cookie=self.worker)[0], 200)
@@ -170,6 +170,69 @@ class SafetyCalendarTests(unittest.TestCase):
         self.assertEqual(endpoints[0], 'https://fcm.googleapis.com/exec')
         self.assertEqual(len(endpoints), 3)  # digest to the Executive; a report alert still reaches Admin and Executive
         self.assertEqual(json.loads(push.call_args_list[0].kwargs['data'])['url'], '/#/safety-calendar?date=2026-12-07')
+
+    def test_committee_adds_people_who_get_notified(self):
+        self.accounts()
+        status, result, _ = self.request('/api/safety-calendar/events', 'POST', self.event(), self.exec, self.exec_csrf)
+        event = result['events'][0]
+        self.committee, committee_csrf = self.login('committee', 'PasswordForTest123!')
+        # Committee views the calendar and the people list, but cannot change the event itself.
+        month = self.request('/api/safety-calendar?from=2027-03-01&to=2027-03-31', cookie=self.committee)[1]
+        self.assertEqual((month['can_edit'], month['can_add_people']), (False, True))
+        people = self.request('/api/safety-calendar/people', cookie=self.committee)[1]['people']
+        self.assertEqual({p['name'] for p in people}, {'Admin User', 'Exec', 'Worker', 'Committee'})
+        self.assertEqual(self.request(f"/api/safety-calendar/events/{event['id']}", 'PATCH', dict(done=True), self.committee, committee_csrf)[0], 403)
+        self.assertEqual(self.request('/api/safety-calendar/people', cookie=self.worker)[0], 403)
+        sent = []
+        with patch.object(cal, 'notify_people', lambda db, ids, message: sent.append((list(ids), message))):
+            path = f"/api/safety-calendar/events/{event['id']}/people"
+            status, result, _ = self.request(path, 'PATCH', dict(user_ids=[self.ids['worker'], self.ids['exec']]), self.committee, committee_csrf)
+            self.assertEqual(status, 200, result)
+            self.assertEqual({p['name'] for p in result['event']['people']}, {'Worker', 'Exec'})
+            self.assertEqual(sent[0][0], sorted([self.ids['worker'], self.ids['exec']]))
+            self.assertEqual(sent[0][1], dict(title="You're in: SDY Gemba", body='Wed 3 Mar, 11:30am · FC',
+                                              tag=f"she-calendar-event-{event['id']}", url='/#/safety-calendar?date=2027-03-03'))
+            # Removing someone is silent; only newly added people hear about it.
+            self.request(path, 'PATCH', dict(user_ids=[self.ids['worker']]), self.committee, committee_csrf)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(self.request(path, 'PATCH', dict(user_ids=[999]), self.committee, committee_csrf)[0], 400)
+            self.assertEqual(self.request(path, 'PATCH', dict(user_ids=[self.ids['exec']]), self.worker, self.worker_csrf)[0], 403)
+            # A new time tells the people on it; a wording change does not.
+            self.request(f"/api/safety-calendar/events/{event['id']}", 'PATCH', dict(title='SDY Gemba walk'), self.exec, self.exec_csrf)
+            self.request(f"/api/safety-calendar/events/{event['id']}", 'PATCH', dict(start_time='14:00'), self.exec, self.exec_csrf)
+            self.assertEqual(sent[1], ([self.ids['worker']], dict(title='Updated: SDY Gemba walk', body='Now Wed 3 Mar, 2pm · FC',
+                                                                  tag=f"she-calendar-event-{event['id']}", url='/#/safety-calendar?date=2027-03-03')))
+        mine = self.request('/api/safety-calendar/mine', cookie=self.worker)[1]['events']
+        self.assertEqual([e['title'] for e in mine], ['SDY Gemba walk'])
+        self.assertEqual(self.request('/api/safety-calendar/mine', cookie=self.exec)[1]['events'], [])
+
+    def test_people_get_an_8am_reminder_every_day_they_are_on(self):
+        self.accounts()
+        with server.database() as db:
+            sat = cal.insert(db, dict(date='2026-12-12', title='Fire Drill', category='training', all_day=False, start_time='09:00',
+                                      end_time=None, section='Latex', participants='', trainer='', notes='', done=False), None)
+            db.execute('INSERT INTO calendar_event_people VALUES(?,?,NULL,0)', (sat, self.ids['worker']))
+            db.commit()
+            self.assertEqual(cal.run_person_reminders(db, at('2026-12-12T07:30:00'), lambda m: None), {})
+            sent = cal.run_person_reminders(db, at('2026-12-12T08:05:00'), lambda m: None)  # a Saturday: still reminded
+            self.assertEqual(sent[self.ids['worker']]['title'], "Today you're in 1 SHE event")
+            self.assertEqual(sent[self.ids['worker']]['body'], '9am Fire Drill')
+            self.assertEqual(cal.run_person_reminders(db, at('2026-12-12T09:00:00'), lambda m: None), {})
+
+    def test_anyone_can_turn_on_event_notifications_for_their_phone(self):
+        self.accounts()
+        subscription = dict(endpoint='https://fcm.googleapis.com/fcm/send/abc', keys=dict(
+            p256dh='BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+            auth='tBHItJI5svbpez7KI4CCXg'))
+        with patch.object(reporting_alerts, 'push_config', lambda db: dict(enabled=True, publicKey='k')):
+            status, result, _ = self.request('/api/safety-calendar/push/subscribe', 'POST', dict(subscription=subscription), self.worker, self.worker_csrf)
+            self.assertEqual(status, 201, result)
+        with server.database() as db:
+            self.assertEqual(db.execute('SELECT user_id FROM calendar_push_subscriptions').fetchone()[0], self.ids['worker'])
+        status, _, _ = self.request('/api/safety-calendar/push/unsubscribe', 'POST', dict(endpoint=subscription['endpoint']), self.worker, self.worker_csrf)
+        self.assertEqual(status, 200)
+        with server.database() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM calendar_push_subscriptions').fetchone())
 
 
 if __name__ == '__main__':

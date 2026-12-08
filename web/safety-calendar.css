@@ -194,3 +194,46 @@
 .cal-form label{display:grid;gap:6px}
 .cal-form textarea{width:100%;min-height:64px;border-radius:9px;border:1px solid oklch(0.91 0.023 151.6);background:oklch(0.992 0.003 145.6);padding:10px 12px;color:oklch(0.347 0.051 161);font:600 14px 'DM Sans',Arial,sans-serif;resize:vertical}
 .cal-form .cal-check input{height:18px;width:18px}
+
+/* ---------- People on events ---------- */
+.cal-chip.is-mine{box-shadow:inset 0 0 0 1.5px var(--c)}
+.cal-mine-tag{display:inline-block;margin:0 0 6px;padding:2px 9px;border-radius:99px;background:var(--cal-tape);color:oklch(1 0 0);font-size:11px;font-weight:700}
+.cal-people{display:grid;grid-template-columns:118px 1fr;gap:4px 8px;align-items:start;margin-top:6px;font-size:12px}
+.cal-people-label{color:var(--cal-muted)}
+.cal-people-list{display:flex;flex-wrap:wrap;gap:4px}
+.cal-person{padding:2px 8px;border-radius:99px;background:oklch(0.95 0.02 150);color:var(--cal-ink);font-weight:600}
+.cal-person.is-me{background:var(--cal-tape);color:oklch(1 0 0)}
+.cal-people-none{color:var(--cal-muted)}
+.cal-people .cal-text-button{grid-column:2;justify-self:start;padding:2px 0}
+.cal-people-form{gap:10px!important}
+.cal-people-count{margin:0;font-size:12px;color:oklch(0.56 0.03 160)}
+.cal-people-pick{list-style:none;margin:0;padding:4px;max-height:min(46vh,360px);overflow:auto;border:1px solid oklch(0.92 0.015 150);border-radius:10px}
+.cal-people-pick li[hidden]{display:none}
+.cal-people-pick label{padding:8px 8px;border-radius:8px;cursor:pointer;font-size:14px}
+.cal-people-pick label:hover{background:oklch(0.97 0.015 150)}
+.cal-people-pick span{display:grid}
+.cal-people-pick small{font-size:11px;font-weight:500;color:oklch(0.56 0.03 160)}
+@media (max-width:760px){.cal-people{grid-template-columns:1fr}.cal-people .cal-text-button{grid-column:1}}
+
+/* ---------- Header bell and the settings switch ---------- */
+.header-bell{position:relative;width:42px;height:42px;display:grid;place-items:center;border:1px solid oklch(0.92 0.015 150);border-radius:12px;background:oklch(1 0 0);color:oklch(0.42 0.09 162)}
+.header-bell[hidden]{display:none}
+.header-bell:focus-visible{outline:3px solid oklch(0.62 0.11 182 / .45);outline-offset:2px}
+.header-bell-dot{display:none;position:absolute;top:8px;right:9px;width:9px;height:9px;border-radius:50%;background:oklch(0.62 0.19 27);box-shadow:0 0 0 2px oklch(1 0 0)}
+.header-bell.is-off .header-bell-dot{display:block}
+.event-alerts-card{margin-top:18px}
+.event-alerts-head{display:flex;gap:14px;align-items:flex-start}
+.event-alerts-head p{margin:0;color:oklch(0.56 0.03 160);font-size:13px;line-height:1.5}
+.event-alerts-bell{flex:none;width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:oklch(0.95 0.03 150);color:oklch(0.42 0.09 162)}
+.event-alerts-switch{display:inline-flex;align-items:center;gap:12px;margin:18px 0 8px;padding:0;border:0;background:none;font:700 14px 'DM Sans',sans-serif;color:oklch(0.30 0.04 170);cursor:pointer}
+.event-alerts-switch:focus-visible{outline:3px solid oklch(0.62 0.11 182 / .45);outline-offset:4px;border-radius:99px}
+.event-alerts-track{width:48px;height:28px;border-radius:99px;background:oklch(0.86 0.02 160);padding:3px;transition:background var(--dur-base) var(--ease-in-out)}
+.event-alerts-track i{display:block;width:22px;height:22px;border-radius:50%;background:oklch(1 0 0);box-shadow:0 1px 3px oklch(0.3 0.04 170 / .3);transition:transform var(--dur-base) var(--ease-in-out)}
+.event-alerts-switch[aria-checked="true"] .event-alerts-track{background:oklch(0.50 0.10 160)}
+.event-alerts-switch[aria-checked="true"] .event-alerts-track i{transform:translateX(20px)}
+.event-alerts-switch:disabled{opacity:.6;cursor:progress}
+.event-alerts-status{margin:0;font-size:12.5px;color:oklch(0.55 0.17 27)}
+.event-alerts-status:empty{display:none}
+.my-events{margin:0 0 24px}
+.my-events[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.event-alerts-track,.event-alerts-track i{transition:none}}

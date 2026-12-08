@@ -551,6 +551,7 @@ class Handler(BaseHTTPRequestHandler):
         assets['/reporting-alerts.js'] = WEB / 'reporting-alerts.js'
         assets['/reporting-push/sw.js'] = WEB / 'reporting-push-sw.js'
         assets['/flood-push/sw.js'] = WEB / 'reporting-push-sw.js'
+        assets['/calendar-push/sw.js'] = WEB / 'reporting-push-sw.js'
         assets["/redtag-print.js"] = WEB / "redtag-print.js"
         assets.update({"/safety-calendar.js": WEB / "safety-calendar.js", "/safety-calendar.css": WEB / "safety-calendar.css"})
         assets.update({'/monitoring-ui.js': WEB / 'monitoring-ui.js', '/monitoring.css': WEB / 'monitoring.css',

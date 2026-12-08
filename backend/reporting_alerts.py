@@ -144,14 +144,25 @@ def send_report(db_path, report_id):
 
 
 def send_push(db, message, *, flood=False, roles=('admin', 'executive')):
-    row = db.execute('SELECT private_key FROM reporting_push_keys WHERE id=1').fetchone()
-    if not row or webpush is None:
-        return
     table = 'flood_push_subscriptions' if flood else 'reporting_push_subscriptions'
     # Roles are fixed tuples from callers in this codebase, never user input.
     allowed = 'u.active=1' if flood else "u.active=1 AND u.role IN (%s)" % ','.join(f"'{r}'" for r in roles if r in ('admin', 'executive'))
+    deliver(db, table, allowed, (), message, ttl=300 if flood else 86400)
+
+
+def send_to_users(db, table, user_ids, message):
+    """Push to the named active accounts' devices in one subscription table (e.g. calendar notices)."""
+    ids = [int(i) for i in user_ids]
+    if ids:
+        deliver(db, table, f'u.active=1 AND s.user_id IN ({",".join("?" * len(ids))})', ids, message)
+
+
+def deliver(db, table, allowed, params, message, ttl=86400):
+    row = db.execute('SELECT private_key FROM reporting_push_keys WHERE id=1').fetchone()
+    if not row or webpush is None:
+        return
     subscriptions = db.execute(
-        f'SELECT s.endpoint FROM {table} s JOIN users u ON u.id=s.user_id WHERE {allowed}'
+        f'SELECT s.endpoint FROM {table} s JOIN users u ON u.id=s.user_id WHERE {allowed}', params
     ).fetchall()
     if not subscriptions:
         return
@@ -160,13 +171,13 @@ def send_push(db, message, *, flood=False, roles=('admin', 'executive')):
     payload = json.dumps(message)
     for subscription in subscriptions:
         item = db.execute(f'SELECT s.* FROM {table} s JOIN users u ON u.id=s.user_id '
-                          f'WHERE s.endpoint=? AND {allowed}', (subscription['endpoint'],)).fetchone()
+                          f'WHERE s.endpoint=? AND {allowed}', (subscription['endpoint'], *params)).fetchone()
         if not item:
             continue
         try:
             webpush(subscription_info=json.loads(item['subscription_json']), data=payload,
                     vapid_private_key=private, vapid_claims={'sub': os.environ.get('SHE_PUSH_SUBJECT') or os.environ.get('SHE_PUBLIC_URL', 'https://she.sugidigital.org')},
-                    ttl=300 if flood else 86400, timeout=10)
+                    ttl=ttl, timeout=10)
         except Exception as error:
             response = getattr(error, 'response', None)
             if response is not None and response.status_code in (404, 410):

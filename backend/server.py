@@ -56,7 +56,11 @@ PATROL_EXTENSIONS = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".pdf",
                      ".mp4", ".mov", ".webm", ".mp3", ".wav", ".m4a"}
 MAX_PATROL_FILE = 1_000_000_000
 PORT = int(os.environ.get("PORT", "8000"))
-SESSION_SECONDS = 12 * 60 * 60
+# Sign-in never times out: a session lasts 400 days (the longest cookie lifetime browsers keep) and
+# slides forward at most once a day whenever it is used, so only signing out, a password change or
+# account deactivation ends it.
+SESSION_SECONDS = 400 * 24 * 60 * 60
+SESSION_RENEW_AFTER = 24 * 60 * 60
 HASH_ITERATIONS = 600_000
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 FAILED_LOGINS: dict[tuple[str, str], list[float]] = {}
@@ -311,7 +315,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.security_headers()
-        for key, value in (extra_headers or {}).items():
+        headers = dict(extra_headers or {})
+        renew = getattr(self, "_renew_token", None)
+        self._renew_token = None
+        if renew and "Set-Cookie" not in headers:
+            headers["Set-Cookie"] = self.cookie_header(renew)
+        for key, value in headers.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
@@ -369,6 +378,7 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def session(self, db: sqlite3.Connection) -> tuple[sqlite3.Row, sqlite3.Row] | None:
+        self._renew_token = None
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
@@ -386,6 +396,11 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
         if not row:
             return None
+        now = int(time.time())
+        if row["expires_at"] - now < SESSION_SECONDS - SESSION_RENEW_AFTER:
+            db.execute("UPDATE sessions SET expires_at=? WHERE token_hash=?", (now + SESSION_SECONDS, row["token_hash"]))
+            db.commit()
+            self._renew_token = token
         user = db.execute("SELECT * FROM users WHERE id=?", (row["uid"],)).fetchone()
         return user, row
 

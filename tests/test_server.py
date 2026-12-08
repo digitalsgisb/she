@@ -326,6 +326,32 @@ class AccountFlowTests(unittest.TestCase):
             self.assertEqual(self.request(f"{path}/status", "POST", reading, bearer="test-token")[0], 200)
         self.assertEqual(self.request(path, cookie=cookie)[1]["devices"][0]["simulated"], 1)
 
+    def test_session_never_times_out_while_used(self):
+        self.first_admin()
+        status, _, headers = self.request("/api/login", "POST", {"username": "admin", "password": "AdminPassword123!"})
+        self.assertIn(f"Max-Age={server.SESSION_SECONDS}", headers["Set-Cookie"])
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        # A fresh session is not re-issued on every request.
+        self.assertIsNone(self.request("/api/session", cookie=cookie)[2]["Set-Cookie"])
+        # A session last renewed long ago slides forward instead of expiring.
+        with server.database() as db:
+            db.execute("UPDATE sessions SET expires_at=?", (int(time.time()) + 60,))
+        status, _, headers = self.request("/api/session", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Set-Cookie"].split(";", 1)[0], cookie)
+        with server.database() as db:
+            expires = db.execute("SELECT expires_at FROM sessions").fetchone()[0]
+        self.assertGreater(expires, time.time() + server.SESSION_SECONDS - 60)
+        # Signing out still ends it, and is not overridden by a renewal cookie.
+        with server.database() as db:
+            db.execute("UPDATE sessions SET expires_at=?", (int(time.time()) + 60,))
+        session = self.request("/api/session", cookie=cookie)[1]
+        with server.database() as db:
+            db.execute("UPDATE sessions SET expires_at=?", (int(time.time()) + 60,))
+        _, _, headers = self.request("/api/logout", "POST", {}, cookie, session["csrf_token"])
+        self.assertIn("Max-Age=0", headers["Set-Cookie"])
+        self.assertEqual(self.request("/api/session", cookie=cookie)[0], 401)
+
     def test_login_user_management_and_access_revocation(self):
         self.assertEqual(self.request("/api/setup-status")[1], {"needs_admin": True})
         self.assertEqual(self.request("/api/users")[0], 401)

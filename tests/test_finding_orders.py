@@ -69,10 +69,20 @@ class FindingOrderTests(unittest.TestCase):
         self.assertEqual(self.post(path + '/issue', {'plant': 'elsewhere'})[0], 400)
         self.assertEqual(self.post('/api/finding-orders/red-tag/999/issue', {'plant': 'sendayan'})[0], 400)
         with server.database() as db:
-            db.execute("UPDATE users SET role='user' WHERE id=1")
+            db.execute("UPDATE users SET role='safety_committee' WHERE id=1")
         self.assertEqual(self.request(path, cookie=self.cookie)[0], 403)
         self.assertEqual(self.post(path + '/issue', {'plant': 'sendayan'})[0], 403)
         self.create.assert_not_called()
+
+    def test_regular_user_can_view_and_issue_finding_order(self):
+        path = '/api/finding-orders/red-tag/1'
+        with server.database() as db:
+            db.execute("UPDATE users SET role='user' WHERE id=1")
+        status, data, _ = self.request(path, cookie=self.cookie)
+        self.assertEqual((status, data['order_state']), (200, 'none'))
+        status, data = self.post(path + '/issue', {'plant': 'sendayan'})[:2]
+        self.assertEqual(status, 201)
+        self.create.assert_called_once()
 
     def test_ambiguous_creation_links_existing_order_and_photo_failure_auto_recovers(self):
         path = '/api/finding-orders/red-tag/1'

@@ -445,7 +445,8 @@ input[type="checkbox"], input[type="radio"] { transition: none; }
 .media-picker .media-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .media-picker .media-add.is-off { opacity: .45; cursor: default; }
 .media-picker .media-add.is-off input { cursor: default; }
-.media-check { position: absolute; left: 50%; bottom: 40px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+/* Hidden required-photo check. Form rules such as "#genbaUpdate input { width: 100% }" must not stretch it, or it pushes the dialog sideways. */
+.media-picker .media-check { position: absolute; left: 50%; bottom: 40px; width: 1px !important; height: 1px !important; min-width: 0 !important; padding: 0 !important; border: 0 !important; opacity: 0; pointer-events: none; }
 .media-hint { margin: 0; font-size: 12.5px; color: var(--ds-text-muted); }
 .media-error { margin: 0; font-size: 13px; font-weight: 600; color: var(--ds-danger); }
 @media (prefers-reduced-motion: reduce) { .media-tile.is-loading span { animation: none; } }

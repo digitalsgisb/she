@@ -61,8 +61,9 @@ def status(db, kind, source_id):
 
 
 def handle(h, db, path, method, data, user, photo_dir):
-    if user['role'] not in ('admin', 'executive'):
-        h.error_json(403, 'Executive access required.')
+    # Any SHE account can send a Red Tag or patrol finding to maintenance; Safety Committee accounts cannot.
+    if user['role'] not in ('admin', 'executive', 'user'):
+        h.error_json(403, 'Work orders from findings are not available for this account.')
         return
     match = re.fullmatch(r'/api/finding-orders/(red-tag|patrol)/(\d+)(?:/(issue|retry|link|sync-photos))?', path)
     if not match or (method == 'GET') == bool(match[3]) or method not in ('GET', 'POST'):

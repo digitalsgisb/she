@@ -4,7 +4,8 @@ const SHEStats = (() => {
   const stateColors={'Open':'#cf6657','In progress':'#d69a33','Awaiting verification':'#4782b8','Resolved':'#4e9a72','Closed':'#21654d','No findings':'#83b89f','OK':'#237d59','NOT OK':'#cf6657','N/A':'#7d8992','1 star':'#cf6657','2 stars':'#d69a33','3 stars':'#4e9a72'};
   const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const allowed=()=>currentUser && ['admin','executive'].includes(currentUser.role);
-  const month=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit'}).format(new Date());
+  // Full en-CA date then slice: year+month alone gives "12/2026" on Chrome 109 (Windows 7).
+  const month=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
   const number=value=>Number(value||0).toLocaleString('en-MY');
   const empty=()=>'<div class="she-chart-empty">No findings in this period.</div>';
   const header=(title,note)=>'<div class="she-chart-heading"><h3>'+esc(title)+'</h3><p title="'+esc(note)+'">'+esc(note)+'</p></div>';

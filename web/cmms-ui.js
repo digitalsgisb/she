@@ -119,7 +119,7 @@ async function cmmsRenderCreate() {
 }
 
 function mountFindingWorkOrder(parent,kind,id,before=null) {
-  if(!['admin','executive'].includes(currentUser?.role))return;
+  if(!['admin','executive','user'].includes(currentUser?.role))return;  // Safety Committee accounts do not issue work orders
   const card=document.createElement('section');
   card.className='finding-order-card';
   card.innerHTML='<h3>Work order</h3>'+SHEUI.skeleton('text',2,'Checking linked work order')+'';

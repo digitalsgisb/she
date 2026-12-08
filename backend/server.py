@@ -38,6 +38,7 @@ import appsheet_redtag
 import flood_alerts
 import flood_weather
 import safety_calendar
+import legacy_css
 
 
 BACKEND = Path(__file__).resolve().parent
@@ -569,11 +570,15 @@ class Handler(BaseHTTPRequestHandler):
         if not file or not file.is_file():
             self.error_json(404, "Not found.")
             return
-        body = file.read_bytes()
+        is_css = file.suffix == ".css"
+        # Chrome 109 (Windows 7/8) and other pre-oklch browsers get sRGB-only stylesheets.
+        body = legacy_css.legacy_bytes(file) if is_css and legacy_css.needs_legacy(self.headers.get("User-Agent")) else file.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(file.name)[0] or "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if is_css:
+            self.send_header("Vary", "User-Agent")
         self.security_headers()
         self.end_headers()
         self.wfile.write(body)

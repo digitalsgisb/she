@@ -61,9 +61,9 @@ const {chromium}=require(process.env.SHE_QA_PLAYWRIGHT||'playwright');
   await page.waitForTimeout(500);
   await page.screenshot({path:'.qa-temp/executive-patrol-tabs.png'});
   assert.deepEqual(issued.map(r=>r.kind),['waste','red-tag','patrol']);
-  role='user';await page.goto('https://she.test/#/daily-safety-patrol/1');await page.reload();await page.getByRole('heading',{name:'Original findings'}).waitFor();assert.equal(await page.locator('.finding-order-card').count(),0);
+  role='user';await page.goto('https://she.test/#/daily-safety-patrol/1');await page.reload();await page.getByRole('heading',{name:'Original findings'}).waitFor();assert.equal(await page.locator('.finding-order-card').count(),1);
   await page.goto('https://she.test/#/home');assert.equal(await page.locator('.executive-home').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('Executive workspace passed: mobile/desktop home, live overview, waste/Genba/patrol work orders, linked-state controls, underline tabs, regular-user restrictions.');
+  console.log('Executive workspace passed: mobile/desktop home, live overview, waste/Genba/patrol work orders, linked-state controls, underline tabs, regular users see finding work orders.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

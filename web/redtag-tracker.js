@@ -42,7 +42,7 @@ const RedTagTracker = (() => {
      after photo tucked into its corner once a fix is sent. Tapping the photo opens the red tag. */
   function card(r, {date = false} = {}) {
     const t = tone(r.status);
-    const update = !closed(r.status) && (['admin', 'executive'].includes(currentUser?.role) || r.user_id === currentUser?.id || r.assigned_user_id === currentUser?.id);
+    const update = !closed(r.status);
     const known = value => value && value !== 'Not recorded';
     const area = [r.section, known(r.machine) ? r.machine : ''].filter(known).join(', ');
     return `<article class="rt-card is-${t}" data-rt-card="${esc(r.id)}">

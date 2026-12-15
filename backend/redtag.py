@@ -432,9 +432,7 @@ def change(h, db, path, method, data, user):
             if not row or not can_view(row, user):
                 h.error_json(404, 'Finding not found.')
                 return
-            if user['role'] not in ('admin', 'executive') and row['user_id'] != user['id'] and row['assigned_user_id'] != user['id']:
-                h.error_json(403, 'You can update your own or assigned findings. Executives and Admins can update all findings.')
-                return
+            # Anyone who can see a red tag can post an update on it, whoever raised it or is assigned to it.
             status, note = data.get('status'), data.get('note', '')
             if status not in STATUSES or not isinstance(note, str) or not 1 <= len(note.strip()) <= 2000:
                 raise ValueError('Choose a valid status and add an action note of up to 2,000 characters.')

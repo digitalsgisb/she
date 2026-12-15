@@ -182,6 +182,25 @@ class ImportTests(unittest.TestCase):
         with server.database() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM redtag_findings WHERE red_tag_id='RT2607-009'").fetchone()[0], 1)
 
+    def test_anyone_can_update_any_red_tag(self):
+        self.setup_accounts()
+        self.sync([row()])
+        tag = self.request('/api/red-tags?date=2026-07-07', cookie=self.admin)[1]['findings'][0]
+        self.assertTrue(tag['imported'])
+        # 'outsider' is a regular user who neither raised nor is assigned this tag.
+        status, _, _ = self.request('/api/red-tags/%d' % tag['id'], 'PATCH',
+                                    dict(status='In progress', note='Checked on site', revision=tag['revision']), self.other, self.other_csrf)
+        self.assertEqual(status, 200)
+        detail = self.request('/api/red-tags/%d' % tag['id'], cookie=self.admin)[1]
+        self.assertEqual((detail['updates'][-1]['actor'], detail['updates'][-1]['note']), ('outsider', 'Checked on site'))
+        # Closing still needs an after photo.
+        self.assertEqual(self.request('/api/red-tags/%d' % tag['id'], 'PATCH', dict(status='Closed', note='Done',
+                         revision=detail['finding']['revision']), self.other, self.other_csrf)[0], 403)
+        # SHE-created tags are open to everyone too.
+        mine = self.create()
+        self.assertEqual(self.request('/api/red-tags/%d' % mine['id'], 'PATCH', dict(status='In progress', note='x',
+                         revision=mine['revision']), self.other, self.other_csrf)[0], 200)
+
     def test_she_clash_is_reported_and_deleted_finding_stays_deleted(self):
         self.setup_accounts()
         mine = self.create()  # SHE-created RT2610-001

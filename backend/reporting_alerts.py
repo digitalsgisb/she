@@ -158,14 +158,16 @@ def send_to_users(db, table, user_ids, message):
 
 
 def deliver(db, table, allowed, params, message, ttl=86400):
+    """Returns counts: devices sent to, failed, and expired subscriptions removed."""
+    counts = dict(sent=0, failed=0, removed=0)
     row = db.execute('SELECT private_key FROM reporting_push_keys WHERE id=1').fetchone()
     if not row or webpush is None:
-        return
+        return counts
     subscriptions = db.execute(
         f'SELECT s.endpoint FROM {table} s JOIN users u ON u.id=s.user_id WHERE {allowed}', params
     ).fetchall()
     if not subscriptions:
-        return
+        return counts
     from py_vapid import Vapid
     private = Vapid.from_pem(row['private_key'].encode())
     payload = json.dumps(message)
@@ -178,10 +180,14 @@ def deliver(db, table, allowed, params, message, ttl=86400):
             webpush(subscription_info=json.loads(item['subscription_json']), data=payload,
                     vapid_private_key=private, vapid_claims={'sub': os.environ.get('SHE_PUSH_SUBJECT') or os.environ.get('SHE_PUBLIC_URL', 'https://she.sugidigital.org')},
                     ttl=ttl, timeout=10)
+            counts['sent'] += 1
         except Exception as error:
             response = getattr(error, 'response', None)
             if response is not None and response.status_code in (404, 410):
                 db.execute(f'DELETE FROM {table} WHERE endpoint=? AND subscription_json=?', (item['endpoint'], item['subscription_json']))
                 db.commit()
+                counts['removed'] += 1
             else:
+                counts['failed'] += 1
                 LOG.warning('SHE phone alert delivery failed for %s.', message['tag'])
+    return counts

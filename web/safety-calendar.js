@@ -379,6 +379,12 @@ const SafetyCalendar = (() => {
       <button type="button" class="event-alerts-switch" role="switch" aria-checked="false" data-event-alerts-toggle><span class="event-alerts-track"><i></i></span><span data-event-alerts-state>Off for this phone</span></button>
       <p class="field-hint">Turn this on for each phone you use. On iPhone, install SHE Digital to the Home Screen first (see below), then open it from there.</p>
       <p class="event-alerts-status" data-event-alerts-status role="status"></p>
+      ${currentUser?.role === 'admin' ? `<div class="event-alerts-dev">
+        <h3>Developer test</h3>
+        <p class="field-hint">Sends a test notification now to every phone with SHE Digital notifications turned on, for all accounts.</p>
+        <button type="button" class="secondary-button" data-event-alerts-test>Send test notification to all phones</button>
+        <p class="event-alerts-status" data-event-alerts-test-status role="status"></p>
+      </div>` : ''}
     </section>`;
   }
   async function turnOn() {
@@ -406,6 +412,20 @@ const SafetyCalendar = (() => {
       } catch (error) { status.textContent = error.message; }
       finally { toggle.disabled = false; syncBell(); }
     });
+    const test = card.querySelector('[data-event-alerts-test]');
+    if (test) test.addEventListener('click', async () => {
+      const out = card.querySelector('[data-event-alerts-test-status]');
+      if (!confirm('Send a test notification to every phone now?')) return;
+      test.disabled = true; out.textContent = 'Sending…';
+      try {
+        const r = await api('/api/safety-calendar/push/test', 'POST', {});
+        out.textContent = r.sent + r.failed + r.removed === 0
+          ? 'No phones have notifications turned on yet.'
+          : `Sent to ${r.sent} phone${r.sent === 1 ? '' : 's'} (${r.accounts} account${r.accounts === 1 ? '' : 's'}).`
+            + (r.failed ? ` ${r.failed} failed.` : '') + (r.removed ? ` ${r.removed} expired phone${r.removed === 1 ? '' : 's'} removed.` : '');
+      } catch (error) { out.textContent = error.message; }
+      finally { test.disabled = false; }
+    });
     if (location.hash.includes('notifications')) requestAnimationFrame(() => card.scrollIntoView({block: 'center', behavior: moving() ? 'smooth' : 'auto'}));
     syncBell();
   }
@@ -431,9 +451,8 @@ const SafetyCalendar = (() => {
   async function enablePush(button) {
     button.disabled = true;
     try {
-      const config = (await api('/api/reporting/notifications')).push;
-      const subscription = await SHEReportAlerts.subscribeDevice('/reporting-push/', async () => config);
-      await api('/api/reporting/notifications/subscribe', 'POST', {subscription: subscription.toJSON()});
+      await turnOn();  // the same Event notifications switch as My Account, which the 8am digest uses
+      syncBell();
       notify('Phone notifications enabled on this device.');
       button.textContent = 'On for this phone';
     } catch (error) { notify(error.message); button.disabled = false; }

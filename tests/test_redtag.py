@@ -73,8 +73,9 @@ class GenbaTests(unittest.TestCase):
         self.assertEqual(len(self.request('/api/red-tags?inbox=1',cookie=self.pic)[1]['findings']),1)
         self.assertEqual(self.request('/api/red-tags?inbox=1',cookie=self.other)[1]['findings'],[])
         path='/api/red-tags/'+str(row['id'])
-        self.assertEqual(self.request(path,cookie=self.other)[0],404)
-        self.assertEqual(self.request(path+'/photo',cookie=self.other)[0],404)
+        # Red tags are shared with signed-in staff; the inbox is still only the assigned PIC's work.
+        self.assertEqual(self.request(path,cookie=self.other)[0],200)
+        self.assertEqual(urlopen(Request(self.base+path+'/photo',headers={'Cookie':self.other})).status,200)
         action=dict(status='Action taken · awaiting review',note='Guard replaced',revision=row['revision'])
         self.assertEqual(self.request(path,'PATCH',action,self.pic,self.pic_csrf)[0],400)
         action['after_photo']=PHOTO
@@ -82,7 +83,7 @@ class GenbaTests(unittest.TestCase):
         detail=self.request(path,cookie=self.pic)[1]
         self.assertTrue(detail['updates'][0]['has_after_photo'])
         photo_path=path+'/updates/'+str(detail['updates'][0]['id'])+'/photo'
-        self.assertEqual(self.request(photo_path,cookie=self.other)[0],404)
+        self.assertEqual(urlopen(Request(self.base+photo_path,headers={'Cookie':self.other})).status,200)
         req=Request(self.base+photo_path,headers={'Cookie':self.pic})
         response=urlopen(req)
         self.assertEqual(response.body,base64.b64decode(PHOTO.split(',')[1]))
@@ -90,15 +91,17 @@ class GenbaTests(unittest.TestCase):
         self.assertEqual(self.request(path,'PATCH',dict(status='Resolved',note='SHE verified',revision=detail['finding']['revision']),self.admin,self.csrf)[0],200)
         self.assertEqual(self.request(path,'PATCH',action,self.pic,self.pic_csrf)[0],409)
 
-    def test_feature_revocation_and_executive_cannot_escalate_accounts(self):
+    def test_shared_workspace_and_executive_cannot_escalate_accounts(self):
+        # Workspace modules are shared with every signed-in account; roles govern privileged actions.
         self.setup_accounts()
-        for path in ['/api/patrols','/api/patrol-templates','/api/cmms/config','/api/reporting/reports','/api/users']:
-            self.assertEqual(self.request(path,cookie=self.pic)[0],403,path)
-        self.assertEqual(self.request('/api/red-tags','POST',self.payload(),self.pic,self.pic_csrf)[0],403)
+        for path in ['/api/patrols','/api/patrol-templates','/api/cmms/config','/api/reporting/reports']:
+            self.assertEqual(self.request(path,cookie=self.pic)[0],200,path)
+        self.assertEqual(self.request('/api/users',cookie=self.pic)[0],403)
+        self.assertEqual(self.request('/api/red-tags','POST',self.payload(),self.pic,self.pic_csrf)[0],201)
         executive,csrf=self.login('executive','PasswordForTest123!')
         self.assertEqual(self.request('/api/users',cookie=executive)[0],200)
         self.assertEqual(self.request('/api/users/'+str(self.pic_id),'PATCH',dict(features=[]),executive,csrf)[0],200)
-        self.assertEqual(self.request('/api/red-tags?inbox=1',cookie=self.pic)[0],403)
+        self.assertEqual(self.request('/api/red-tags?inbox=1',cookie=self.pic)[0],200)  # feature lists no longer revoke
         self.assertEqual(self.request('/api/users/'+str(self.pic_id),'PATCH',dict(role='admin'),executive,csrf)[0],403)
         self.assertEqual(self.request('/api/users/1','PATCH',dict(display_name='Changed'),executive,csrf)[0],403)
         self.assertEqual(self.request('/api/users/1/reset-password','POST',dict(password='AnotherPassword123!'),executive,csrf)[0],403)
@@ -137,10 +140,10 @@ class GenbaTests(unittest.TestCase):
         self.assertIn("'=HYPERLINK",export)
         pic_print=self.request('/api/red-tags/print?date=2026-10-13',cookie=self.pic)[1]
         self.assertIn(row['red_tag_id'],pic_print)
-        self.assertNotIn('RT2610-002',pic_print)
+        self.assertIn('RT2610-002',pic_print)  # shared: a PIC prints the whole day's genba
         self.assertEqual(self.request('/api/red-tags/printed','POST',dict(ids=[row['id']]),self.pic,self.pic_csrf)[0],200)
         self.assertTrue(self.request('/api/red-tags/'+str(row['id']),cookie=self.pic)[1]['finding']['printed_at'])
         self.assertEqual(self.request('/api/red-tags/print?date=bad',cookie=self.admin)[0],400)
-        self.assertEqual(self.request('/api/red-tags/printed','POST',dict(ids=[2]),self.pic,self.pic_csrf)[0],404)
+        self.assertEqual(self.request('/api/red-tags/printed','POST',dict(ids=[99]),self.pic,self.pic_csrf)[0],404)
 
 if __name__ == '__main__': unittest.main()

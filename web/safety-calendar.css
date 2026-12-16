@@ -237,3 +237,7 @@
 .my-events{margin:0 0 24px}
 .my-events[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.event-alerts-track,.event-alerts-track i{transition:none}}
+
+.event-alerts-dev{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line, rgba(0,0,0,.15))}
+.event-alerts-dev h3{margin:0 0 4px;font-size:.95rem}
+.event-alerts-dev .secondary-button{margin-top:8px}

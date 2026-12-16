@@ -171,6 +171,40 @@ class SafetyCalendarTests(unittest.TestCase):
         self.assertEqual(len(endpoints), 3)  # digest to the Executive; a report alert still reaches Admin and Executive
         self.assertEqual(json.loads(push.call_args_list[0].kwargs['data'])['url'], '/#/safety-calendar?date=2026-12-07')
 
+    def test_digest_reaches_my_account_event_notifications(self):
+        # An Executive who only turned on Event notifications in My Account still gets the 8am digest.
+        self.accounts()
+        with server.database() as db:
+            db.execute("INSERT INTO reporting_push_keys VALUES(1,'pem','public')")
+            db.execute('INSERT INTO calendar_push_subscriptions VALUES(?,?,?)',
+                       ('https://fcm.googleapis.com/exec-cal', self.ids['exec'], json.dumps(dict(endpoint='https://fcm.googleapis.com/exec-cal'))))
+            db.execute('INSERT INTO reporting_push_subscriptions VALUES(?,?,?)',
+                       ('https://fcm.googleapis.com/exec-rep', self.ids['exec'], json.dumps(dict(endpoint='https://fcm.googleapis.com/exec-rep'))))
+            vapid = types.ModuleType('py_vapid')
+            vapid.Vapid = MagicMock()
+            with patch.dict(sys.modules, py_vapid=vapid), patch.object(reporting_alerts, 'webpush') as push:
+                cal.run_digest(db, at('2026-12-07T08:00:00'))
+        endpoints = [call.kwargs['subscription_info']['endpoint'] for call in push.call_args_list]
+        self.assertEqual(endpoints, ['https://fcm.googleapis.com/exec-cal'])  # once, not twice
+
+    def test_admin_test_notification_reaches_every_phone(self):
+        self.accounts()
+        with server.database() as db:
+            db.execute("INSERT INTO reporting_push_keys VALUES(1,'pem','public')")
+            for name in ('admin', 'exec', 'worker'):
+                user_id = 1 if name == 'admin' else self.ids[name]
+                db.execute('INSERT INTO calendar_push_subscriptions VALUES(?,?,?)',
+                           (f'https://fcm.googleapis.com/{name}', user_id, json.dumps(dict(endpoint=f'https://fcm.googleapis.com/{name}'))))
+            db.commit()
+        self.assertEqual(self.request('/api/safety-calendar/push/test', 'POST', {}, self.exec, self.exec_csrf)[0], 403)
+        vapid = types.ModuleType('py_vapid')
+        vapid.Vapid = MagicMock()
+        with patch.dict(sys.modules, py_vapid=vapid), patch.object(reporting_alerts, 'webpush') as push:
+            status, result, _ = self.request('/api/safety-calendar/push/test', 'POST', {}, self.admin, self.admin_csrf)
+        self.assertEqual(status, 200, result)
+        self.assertEqual((result['sent'], result['accounts']), (3, 3))
+        self.assertEqual(push.call_count, 3)
+
     def test_committee_adds_people_who_get_notified(self):
         self.accounts()
         status, result, _ = self.request('/api/safety-calendar/events', 'POST', self.event(), self.exec, self.exec_csrf)

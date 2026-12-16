@@ -367,6 +367,9 @@ def change(h, db, path, method, data, user):
         if method == 'POST' and path in (PREFIX + '/push/subscribe', PREFIX + '/push/unsubscribe'):
             push_change(h, db, path, data, user)
             return
+        if method == 'POST' and path == PREFIX + '/push/test':
+            send_test(h, db, user)
+            return
         match = re.fullmatch(PREFIX + r'/events/(\d+)/people', path)
         if match and method == 'PATCH':
             if not people_manager(user):
@@ -578,8 +581,39 @@ def run_digest(db, now=None, send=None):
     if not claimed or not events:
         return None
     message = digest_message(day, events)
-    (send or (lambda m: reporting_alerts.send_push(db, m, roles=('executive',))))(message)
+    (send or (lambda m: broadcast(db, m, roles=('executive',))))(message)
     return message
+
+
+def broadcast(db, message, roles=None):
+    """Push to every active account's phones, or only these roles. Phones with Event notifications on
+    (My Account) are used; an account with none falls back to its Report to SHE alert phones, so each
+    account is reached once per phone whichever switch it turned on. Returns delivery counts."""
+    who = 'u.active=1' + ('' if roles is None else " AND u.role IN (%s)" % ','.join(
+        f"'{r}'" for r in roles if r in ('admin', 'executive', 'user', 'safety_committee')))
+    first = reporting_alerts.deliver(db, 'calendar_push_subscriptions', who, (), message)
+    second = reporting_alerts.deliver(db, 'reporting_push_subscriptions', who + ' AND NOT EXISTS '
+                                      '(SELECT 1 FROM calendar_push_subscriptions c WHERE c.user_id=u.id)', (), message)
+    return {k: first[k] + second[k] for k in first}
+
+
+def send_test(h, db, user):
+    """Admin developer check: send a test notification to every phone now and report what happened."""
+    if user['role'] != 'admin':
+        h.error_json(403, 'Only Admins send test notifications.')
+        return
+    config = reporting_alerts.push_config(db)
+    if not config['enabled']:
+        h.error_json(503, config.get('reason') or 'Phone notifications are not set up on the server yet.')
+        return
+    accounts = db.execute('SELECT COUNT(DISTINCT u.id) FROM users u WHERE u.active=1 AND (u.id IN '
+                          '(SELECT user_id FROM calendar_push_subscriptions) OR u.id IN '
+                          '(SELECT user_id FROM reporting_push_subscriptions))').fetchone()[0]
+    stamp = datetime.now(MALAYSIA).strftime('%I:%M %p').lstrip('0').lower()
+    counts = broadcast(db, dict(title='SHE Digital test notification',
+                                body=f'Sent by {user["display_name"]} at {stamp}. Phone notifications are working.',
+                                tag=f'she-test-{int(time.time())}', url='/#/account'))
+    h.send_json(200, dict(accounts=accounts, **counts))
 
 
 def start(database, stop):

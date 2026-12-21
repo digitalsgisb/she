@@ -291,8 +291,8 @@ def get(h, db, path, user):
                 raise ValueError('Choose a date range of up to 45 days.')
             rows = db.execute('SELECT * FROM redtag_findings WHERE finding_date BETWEEN ? AND ? ORDER BY finding_date,id LIMIT 1000', (start, end)).fetchall()
         elif path in ('/api/red-tags', '/api/red-tags/export') and query.get('view') == ['history']:
-            # History is every red tag, open and closed, newest first.
-            rows = db.execute('SELECT * FROM redtag_findings ORDER BY finding_date DESC,id DESC LIMIT ?',
+            # History is the closed red tags (Resolved or Closed), newest first; open ones live in Findings.
+            rows = db.execute("SELECT * FROM redtag_findings WHERE status IN ('Resolved','Closed') ORDER BY finding_date DESC,id DESC LIMIT ?",
                               (5000 if path.endswith('/export') else 500,)).fetchall()
         elif path == '/api/red-tags' and query.get('view') == ['active']:
             rows = db.execute("SELECT * FROM redtag_findings WHERE status NOT IN ('Resolved','Closed') ORDER BY finding_date DESC,id DESC LIMIT 500").fetchall()

@@ -19,10 +19,31 @@ function genbaError(error, target=content) {
   if(!box){box=document.createElement('p');box.className='form-error';box.dataset.genbaError='';target.prepend(box);}
   box.textContent=error.message;box.hidden=false;
 }
+/* Status colours: Open bright red, In progress yellow, awaiting review blue, Resolved/Closed bright green. */
+const genbaStatusTone = status => ({'Open':'rt-tone-open','In progress':'rt-tone-progress','Resolved':'rt-tone-closed','Closed':'rt-tone-closed'})[status]||(/awaiting review/i.test(status||'')?'rt-tone-review':'');
 function genbaTable(rows){
   return SHEStats.recordsTable(rows.map(r=>({genbaId:r.id,title:r.section,reference:r.red_tag_id,date:r.finding_date,
-    context:[r.machine,r.pic].filter(Boolean).join(' · '),description:r.hazard,status:r.status,
+    context:[r.machine,r.pic].filter(Boolean).join(' · '),description:r.hazard,status:r.status,statusTone:genbaStatusTone(r.status),
     photo_url:'/api/red-tags/'+r.id+'/photo',after_url:r.after_url,badge:r.imported?'From AppSheet':''})));
+}
+/* The list is split by month (newest first), then by section (A–Z) inside each month. */
+function genbaGroupedTables(rows,openMonths=Infinity){
+  const months=new Map();
+  for(const r of rows){
+    const key=String(r.finding_date||'').slice(0,7)||'Undated';
+    if(!months.has(key))months.set(key,new Map());
+    const sections=months.get(key),section=r.section||'No section';
+    if(!sections.has(section))sections.set(section,[]);
+    sections.get(section).push(r);
+  }
+  const monthName=key=>/^\d{4}-\d{2}$/.test(key)?new Date(key+'-01T00:00:00').toLocaleDateString('en-MY',{month:'long',year:'numeric'}):key;
+  const count=n=>n+' red '+(n===1?'tag':'tags');
+  return [...months.keys()].sort().reverse().map((key,i)=>{
+    const sections=months.get(key),total=[...sections.values()].reduce((sum,list)=>sum+list.length,0);
+    return `<details class="genba-month" data-genba-month="${escapeHtml(key)}"${i<openMonths?' open':''}><summary><h2>${escapeHtml(monthName(key))}</h2><span>${count(total)} · ${sections.size} ${sections.size===1?'section':'sections'}</span></summary>`
+      +[...sections.keys()].sort((a,b)=>a.localeCompare(b)).map(name=>`<section class="genba-section-group" data-genba-section="${escapeHtml(name)}"><h3>${escapeHtml(name)} <small>${count(sections.get(name).length)}</small></h3>${genbaTable(sections.get(name))}</section>`).join('')
+      +'</details>';
+  }).join('');
 }
 async function refreshGenbaSource(){
   if(currentRoute()==='red-tag-home')await loadFindingModuleHome('red-tag-home');
@@ -40,10 +61,12 @@ async function renderGenba(quiet=false){
     genbaSettings=config;genbaRows=result.findings;
     const rows=genbaInbox()&&!genbaShowCompleted?genbaRows.filter(r=>!['Resolved','Closed'].includes(r.status)):genbaRows;
     const history=moduleView()==='history';
+    const wasOpen=quiet?new Map([...content.querySelectorAll('[data-genba-month]')].map(node=>[node.dataset.genbaMonth,node.open])):null;
     const title=genbaInbox()?'Assigned to me':history?'History':'Findings';
-    const lead=genbaInbox()?'Cases assigned to you as PIC.':history?'Every red tag, open and closed, newest first.':'Open and in-progress red tags from any date.';
+    const lead=genbaInbox()?'Cases assigned to you as PIC.':history?'Closed red tags, by month and section, newest first.':'Open and in-progress red tags from any date.';
     const action=genbaInbox()?'':history?(genbaCommittee()?'':'<a class="secondary-button" href="/api/red-tags/export?view=history" download>Export CSV</a>'):'<a class="primary-button" href="#/red-tag?new=1">+ New red tag</a>';
-    renderSafetyModuleContent(`<div class="page inner-page"><div class="page-heading genba-compact-heading"><div><h1>${title}</h1><p>${lead}</p></div><div class="genba-heading-actions"><small class="genba-live-status" role="status">Live</small>${action}</div></div>${genbaInbox()?`<label class="genba-completed-toggle"><input id="genbaCompleted" type="checkbox" ${genbaShowCompleted?'checked':''}> Show completed</label>`:''}<div data-genba-records>${rows.length?genbaTable(rows):''}</div>${!rows.length?`<p class="category-empty">${genbaInbox()?'No cases assigned to you.':history?'No red tags yet.':'No open red tags. Everything is closed.'}</p>`:''}</div>`);
+    renderSafetyModuleContent(`<div class="page inner-page"><div class="page-heading genba-compact-heading"><div><h1>${title}</h1><p>${lead}</p></div><div class="genba-heading-actions"><small class="genba-live-status" role="status">Live</small>${action}</div></div>${genbaInbox()?`<label class="genba-completed-toggle"><input id="genbaCompleted" type="checkbox" ${genbaShowCompleted?'checked':''}> Show completed</label>`:''}<div data-genba-records>${rows.length?genbaGroupedTables(rows,history?1:Infinity):''}</div>${!rows.length?`<p class="category-empty">${genbaInbox()?'No cases assigned to you.':history?'No closed red tags yet.':'No open red tags. Everything is closed.'}</p>`:''}</div>`);
+    if(wasOpen)content.querySelectorAll('[data-genba-month]').forEach(node=>{if(wasOpen.has(node.dataset.genbaMonth))node.open=wasOpen.get(node.dataset.genbaMonth);});
     SHEStats.bindEvidence(content.querySelector('[data-genba-records]'));
     document.getElementById('genbaCompleted')?.addEventListener('change',event=>{genbaShowCompleted=event.target.checked;renderGenba();});
     content.querySelectorAll('[data-genba-id]').forEach(button=>button.onclick=()=>genbaDetail(button.dataset.genbaId));

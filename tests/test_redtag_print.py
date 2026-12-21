@@ -46,12 +46,12 @@ class PrintTabTests(unittest.TestCase):
         self.assertEqual(self.request('/api/red-tags?q=%25', cookie=self.admin)[0], 400)  # too short
         self.assertEqual(self.request('/api/red-tags?q=__', cookie=self.admin)[1]['findings'], [])  # wildcards are literal
         history = self.request('/api/red-tags?view=history', cookie=self.admin)[1]['findings']
-        self.assertEqual({r['id'] for r in history}, {first['id'], second['id']})
+        self.assertEqual([r['id'] for r in history], [second['id']])  # closed only
         active = self.request('/api/red-tags?view=active', cookie=self.admin)[1]['findings']
         self.assertEqual([r['id'] for r in active], [first['id']])
         status, csv_text, headers = self.request('/api/red-tags/export?view=history', cookie=self.admin)
         self.assertEqual(status, 200)
-        self.assertEqual(csv_text.count('\n'), 3)  # header + both tags
+        self.assertEqual(csv_text.count('\n'), 2)  # header + the closed tag
 
     def test_open_tags_printed_with_the_old_qr_return_to_the_queue_once(self):
         self.setup_accounts()

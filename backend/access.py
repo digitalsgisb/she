@@ -2,9 +2,14 @@
 import json
 FEATURES = ('patrol', 'red-tag', 'red-tag-pic', 'reporting', 'work-orders', 'health', 'waste')
 
+PIC_ROLE = 'redtag_pic'
+ROLES = ('admin', 'executive', 'user', 'safety_committee', PIC_ROLE)
+# Executives manage these accounts; only Administrators manage the others.
+EXECUTIVE_MANAGED = ('user', PIC_ROLE)
+
 def features(user):
-    # Roles govern privileged actions; workspace features are shared.
-    return list(FEATURES)
+    # Roles govern privileged actions; workspace features are shared, except that a PIC account only follows up red tags.
+    return ['red-tag-pic'] if user['role'] == PIC_ROLE else list(FEATURES)
 
 def validate(value):
     if not isinstance(value, list) or any(not isinstance(x, str) or x not in FEATURES for x in value) or len(set(value)) != len(value):
@@ -38,6 +43,16 @@ def committee_allows(path, method='GET', db=None):
         rows = db.execute('SELECT snapshot_json FROM finding_reports WHERE order_id=?', (order[1],)).fetchall()
         return any(json.loads(row[0]).get('group') == 'air-leak' for row in rows)
     return bool(COMMITTEE_PATHS.fullmatch(path))
+
+
+# Red Tag PIC accounts are allow-listed: everything not named here is refused. redtag.py limits them to their own sections.
+PIC_PATHS = {'GET': re.compile(r'/api/session|/api/flood-alerts/notifications|/api/red-tags(?:/settings|/\d+(?:/photo|/media/\d+|/updates/\d+/photo)?)?'),
+             'POST': re.compile(r'/api/logout|/api/me/password'),
+             'PATCH': re.compile(r'/api/red-tags/\d+')}
+
+
+def pic_allows(path, method):
+    return method in PIC_PATHS and bool(PIC_PATHS[method].fullmatch(path))
 
 
 def route_feature(path):

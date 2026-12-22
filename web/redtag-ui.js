@@ -23,8 +23,10 @@ function genbaError(error, target=content) {
 const genbaStatusTone = status => ({'Open':'rt-tone-open','In progress':'rt-tone-progress','Resolved':'rt-tone-closed','Closed':'rt-tone-closed'})[status]||(/awaiting review/i.test(status||'')?'rt-tone-review':'');
 /* The month heading already gives the year, so rows show just the day and month. */
 const genbaShortDate=day=>/^\d{4}-\d{2}-\d{2}$/.test(day||'')?new Date(day+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}):day;
+/* A PIC list has no month headings, so tags from an earlier year say so. */
+const genbaPicDate=day=>genbaShortDate(day)+(String(day).slice(0,4)===genbaDate.slice(0,4)?'':' '+String(day).slice(0,4));
 function genbaTable(rows){
-  return SHEStats.recordsTable(rows.map(r=>({genbaId:r.id,title:r.section,reference:r.red_tag_id,date:genbaShortDate(r.finding_date),
+  return SHEStats.recordsTable(rows.map(r=>({genbaId:r.id,title:r.section,reference:r.red_tag_id,date:(isPicAccount()&&!isPicHistory()?genbaPicDate:genbaShortDate)(r.finding_date),
     context:[r.machine,r.pic].filter(Boolean).join(' · '),description:r.hazard,status:/awaiting review/i.test(r.status)?'For review':r.status,statusTone:genbaStatusTone(r.status),
     photo_url:'/api/red-tags/'+r.id+'/photo',after_url:r.after_url,badge:r.imported?'AppSheet':''})));
 }
@@ -49,9 +51,18 @@ function genbaGroupedTables(rows,isOpen=()=>true){
       +'</details>';
   }).join('');
 }
+/* A PIC account's list: the tags in their own name, then the rest of their sections. */
+function genbaPicTables(rows,isOpen){
+  return [['mine','Assigned to you',rows.filter(r=>r.mine)],['section','Others in your section',rows.filter(r=>!r.mine)]].filter(([,,list])=>list.length).map(([key,title,list])=>{
+    const sections=[...new Set(list.map(genbaSectionName))].sort((a,b)=>a.localeCompare(b));
+    return `<details class="genba-month" data-genba-month="${key}"${isOpen(key)?' open':''}><summary><h2>${title}</h2><span>${list.length}</span></summary>`
+      +sections.map(name=>{const tags=list.filter(r=>genbaSectionName(r)===name);return `<section class="genba-section-group" data-genba-section="${escapeHtml(name)}"><h3>${escapeHtml(name)} <small>${tags.length}</small></h3>${genbaTable(tags)}</section>`;}).join('')
+      +'</details>';
+  }).join('');
+}
 /* Month, section and status filters. Each list keeps its own choices and its own opened/closed months. */
 const genbaListState={};
-const genbaListKey=()=>genbaInbox()?'inbox':moduleView()==='history'?'history':'active';
+const genbaListKey=()=>genbaInbox()&&!isPicHistory()?'inbox':moduleView()==='history'?'history':'active';
 const genbaState=()=>genbaListState[genbaListKey()]??={month:'',section:'',status:'',opened:new Map()};
 const genbaStatusGroup=r=>({'Open':'Open','In progress':'In progress','Resolved':'Closed','Closed':'Closed'})[r.status]||'For review';
 const genbaFacets={month:genbaMonthKey,section:genbaSectionName,status:genbaStatusGroup};
@@ -68,7 +79,7 @@ function genbaFacetCounts(rows,state,name){
 function drawGenbaList(){
   const box=content.querySelector('[data-genba-records]');if(!box)return;
   const state=genbaState(),history=genbaListKey()==='history';
-  const rows=genbaInbox()&&!genbaShowCompleted?genbaRows.filter(r=>!['Resolved','Closed'].includes(r.status)):genbaRows;
+  const rows=genbaInbox()&&!isPicAccount()&&!genbaShowCompleted?genbaRows.filter(r=>!['Resolved','Closed'].includes(r.status)):genbaRows;
   const shown=genbaMatches(rows,state),filtered=Boolean(state.month||state.section||state.status);
   const filters=content.querySelector('[data-genba-filters]'),chips=content.querySelector('[data-genba-chips]');
   filters.hidden=!rows.length&&!filtered;
@@ -76,6 +87,7 @@ function drawGenbaList(){
     const counts=genbaFacetCounts(rows,state,name);
     const select=filters.querySelector(`[data-genba-filter="${name}"]`);
     select.innerHTML=`<option value="">${all}</option>`+[...counts.keys()].sort(order).map(value=>`<option value="${escapeHtml(value)}">${escapeHtml(label(value))}${value===state[name]?'':` (${counts.get(value)})`}</option>`).join('');
+    if(isPicAccount())select.hidden=counts.size<2&&!state[name];
     select.value=state[name];select.classList.toggle('is-set',Boolean(state[name]));
   };
   options('month','All months',key=>genbaMonthName(key,'short'),(a,b)=>b.localeCompare(a));
@@ -88,8 +100,8 @@ function drawGenbaList(){
   chips.innerHTML=chips.hidden?'':[['','All',total],...['Open','In progress','For review','Closed'].filter(name=>groups.has(name)||state.status===name).map(name=>[name,name,statuses.get(name)||0])].map(([value,label,n])=>`<button type="button" data-genba-status="${value}" aria-pressed="${state.status===value}">${label} <b>${n}</b></button>`).join('');
   if(focused!==null)[...chips.children].find(node=>node.dataset.genbaStatus===focused)?.focus();
   // Filtering opens every matching month. Otherwise History starts with only the newest month open.
-  box.innerHTML=shown.length?genbaGroupedTables(shown,(key,i)=>filtered||(state.opened.get(key)??(!history||i===0)))
-    :`<p class="category-empty">${filtered?'No matches.':genbaInbox()?'No cases assigned to you.':history?'No closed red tags yet.':'No open red tags.'}</p>`;
+  box.innerHTML=shown.length?(isPicAccount()&&!history?genbaPicTables:genbaGroupedTables)(shown,(key,i)=>filtered||(state.opened.get(key)??(!history||i===0)))
+    :`<p class="category-empty">${filtered?'No matches.':isPicAccount()?(genbaSettings.sections.length?(history?'No closed red tags yet.':'No open red tags.'):'No section linked yet. Ask SHE to link your PIC name.'):genbaInbox()?'No cases assigned to you.':history?'No closed red tags yet.':'No open red tags.'}</p>`;
   box.querySelectorAll('[data-genba-month]>summary').forEach(summary=>summary.onclick=()=>{summary.parentElement.classList.add('is-toggled');if(!filtered)state.opened.set(summary.parentElement.dataset.genbaMonth,!summary.parentElement.open);});
   const byId=new Map(shown.map(r=>[String(r.id),r]));
   box.querySelectorAll('[data-genba-id]').forEach(button=>{
@@ -119,17 +131,17 @@ async function renderGenba(quiet=false){
   const sequence=++genbaRenderSequence,route=currentRoute(),hash=location.hash;
   if(!quiet)renderSafetyModuleContent('<div class="page inner-page"><div class="loading-panel">'+SHEUI.skeleton('cards',3,'Loading findings')+'</div></div>');
   try{
-    const [config,result]=await Promise.all([api('/api/red-tags/settings'),api(genbaInbox()?'/api/red-tags?inbox=1':'/api/red-tags?view='+(moduleView()==='history'?'history':'active'))]);
+    const [config,result]=await Promise.all([api('/api/red-tags/settings'),api(genbaInbox()&&!isPicAccount()?'/api/red-tags?inbox=1':'/api/red-tags?view='+(moduleView()==='history'?'history':'active'))]);
     if(!genbaRouteActive()||currentRoute()!==route||location.hash!==hash||sequence!==genbaRenderSequence)return;
     content.querySelector('[data-genba-error]')?.remove();
     if(quiet&&JSON.stringify(result.findings)===JSON.stringify(genbaRows))return;
     genbaSettings=config;genbaRows=result.findings;
     if(quiet&&content.querySelector('[data-genba-records]')){drawGenbaList();return;}
     const history=moduleView()==='history';
-    const title=genbaInbox()?'Assigned to me':history?'History':'Findings';
-    const lead=genbaInbox()?'Cases assigned to you as PIC.':'';
+    const title=isPicHistory()?'History':isPicAccount()?'My red tags':genbaInbox()?'Assigned to me':history?'History':'Findings';
+    const lead=genbaInbox()&&!isPicAccount()?'Cases assigned to you as PIC.':'';
     const action=genbaInbox()?'':history?(genbaCommittee()?'':'<a class="secondary-button" href="/api/red-tags/export?view=history" download>Export CSV</a>'):'<a class="primary-button" href="#/red-tag?new=1" aria-label="New red tag">+ New</a>';
-    renderSafetyModuleContent(`<div class="page inner-page"><div class="page-heading genba-compact-heading"><div><h1>${title}</h1>${lead?`<p>${lead}</p>`:''}</div><div class="genba-heading-actions"><small class="genba-live-status" role="status">Live</small>${action}</div></div>${genbaInbox()?`<label class="genba-completed-toggle"><input id="genbaCompleted" type="checkbox" ${genbaShowCompleted?'checked':''}> Show completed</label>`:''}<div class="genba-chips" data-genba-chips role="group" aria-label="Filter by status" hidden></div><div class="genba-filters" data-genba-filters><select data-genba-filter="month" aria-label="Month"></select><select data-genba-filter="section" aria-label="Section"></select><button type="button" class="genba-clear" data-genba-clear hidden>Clear</button></div><div data-genba-records></div></div>`);
+    renderSafetyModuleContent(`<div class="page inner-page"><div class="page-heading genba-compact-heading"><div><h1>${title}</h1>${lead?`<p>${lead}</p>`:''}</div><div class="genba-heading-actions"><small class="genba-live-status" role="status">Live</small>${action}</div></div>${genbaInbox()&&!isPicAccount()?`<label class="genba-completed-toggle"><input id="genbaCompleted" type="checkbox" ${genbaShowCompleted?'checked':''}> Show completed</label>`:''}<div class="genba-chips" data-genba-chips role="group" aria-label="Filter by status" hidden></div><div class="genba-filters" data-genba-filters><select data-genba-filter="month" aria-label="Month"></select><select data-genba-filter="section" aria-label="Section"></select><button type="button" class="genba-clear" data-genba-clear hidden>Clear</button></div><div data-genba-records></div></div>`);
     bindGenbaFilters();drawGenbaList();
     SHEStats.bindEvidence(content.querySelector('[data-genba-records]'));
     document.getElementById('genbaCompleted')?.addEventListener('change',event=>{genbaShowCompleted=event.target.checked;drawGenbaList();});

@@ -87,8 +87,12 @@ const routes = {
 
 /* Safety Committee accounts work on Red Tag and Air Leak only; the server refuses the other modules too. */
 const committeeRoutes=['home','red-tag-home','red-tag','red-tag-pic','red-tag-monthly','air-leak-home','air-leak','safety-calendar','account','reporting-inbox'];  // reporting-inbox: an Air Leak report's follow-up page only
+/* Red Tag PIC accounts have one job: follow up the red tags in their own sections. The server refuses everything else. */
+const isPicAccount=()=>currentUser?.role==='redtag_pic';
+const isPicHistory=()=>isPicAccount()&&currentRoute()==='red-tag-pic'&&moduleView()==='history';
 function canAccessRoute(key) {
   if (!currentUser) return false;
+  if(isPicAccount())return ['red-tag-pic','account'].includes(key);
   if(currentUser.role==='safety_committee'&&!committeeRoutes.includes(key))return false;
   if(key==='red-tag-dashboard'&&!isRedTagDesktop())return false;
   if(key==='red-tag-print')return isRedTagDesktop()&&currentUser.role!=='safety_committee'&&Boolean(routes['red-tag']);
@@ -233,7 +237,11 @@ function mobileTab(key, label, symbol, active) {
 }
 
 function renderMobileNavigation(active) {
-  mobileTabbar.classList.remove('pic-navigation');
+  mobileTabbar.classList.toggle('pic-navigation',isPicAccount());
+  if(isPicAccount()){
+    mobileTabbar.innerHTML=mobileTab('red-tag-pic','Red tags','tag',active==='red-tag-pic'&&!isPicHistory())+mobileTab('red-tag-pic?view=history','History','clock',isPicHistory())+mobileTab('account','Account','person',active==='account');
+    delete mobileTabbar.dataset.layout;return;
+  }
   const committee = currentUser.role === 'safety_committee';
   mobileTabbar.classList.toggle('committee-navigation', committee);
   let tabs = [['home','Home','grid'],['patrol-home','Patrol','clipboard'],['red-tag-home','Red Tag','tag'],['work-orders','Orders','briefcase']];
@@ -266,7 +274,13 @@ function renderCommitteeNav(active) {
     +link('air-leak-home','Air Leak','droplet',['air-leak','reporting-inbox'].includes(module))+link('safety-calendar','Safety Calendar','calendar',active==='safety-calendar')+link('account','My Account','person',active==='account');
 }
 
+function renderPicNav(active) {
+  if(isPicHistory())active='red-tag-pic?view=history';
+  nav.innerHTML=[['red-tag-pic','My red tags','tag'],['red-tag-pic?view=history','History','clock'],['account','My Account','person']].map(([key,label,symbol])=>`<a class="nav-link ${active===key?'active':''}" href="#/${key}" ${active===key?'aria-current="page"':''}><span class="link-icon">${icon(symbol)}</span><span>${label}</span>${icon('chevron',16)}</a>`).join('');
+}
+
 function renderNav(active) {
+  if(isPicAccount())return renderPicNav(active);
   if(currentUser?.role==='safety_committee')return renderCommitteeNav(active);
   const previousSubnavs = [...nav.querySelectorAll('.subnav')];
   const inDashboard=active==='dashboard'||active.endsWith('-dashboard')||active==='dashboard-records';
@@ -490,7 +504,7 @@ function renderPlaceholder(key) {
   return `<div class="page inner-page"><div class="page-heading"><h1>${routes[key].title}</h1></div><div class="placeholder-panel"><div class="placeholder-graphic"><span class="placeholder-ring"></span><span class="placeholder-symbol">${icon(routes[key].icon, 72)}</span></div><h2>Coming soon</h2></div>${key === 'findings' ? `<section class="findings-preview"><div><h2>Environmental concerns</h2><p>Topics taken from the supplied environmental reporting poster.</p></div><div class="topic-grid">${findings.map(([label, symbol]) => `<div class="topic-chip">${icon(symbol, 18)}<span>${label}</span></div>`).join('')}</div></section>` : ''}<a class="back-link" href="#/${isEnv ? 'environmental' : 'dashboard'}">${icon('arrow', 17)} Back to ${isEnv ? 'Environmental' : 'Dashboard'}</a></div>`;
 }
 
-function roleLabel(role) { return role === 'admin' ? 'Administrator' : role === 'executive' ? 'Executive' : role === 'safety_committee' ? 'Safety Committee' : 'User'; }
+function roleLabel(role) { return role === 'admin' ? 'Administrator' : role === 'executive' ? 'Executive' : role === 'safety_committee' ? 'Safety Committee' : role === 'redtag_pic' ? 'Red Tag PIC' : 'User'; }
 
 function renderAccount() {
   return `<div class="page inner-page narrow-page"><div class="page-heading"><h1>My Account</h1></div><section class="settings-card"><div class="account-identity"><span class="account-avatar">${escapeHtml(currentUser.display_name.charAt(0).toUpperCase())}</span><div><strong>${escapeHtml(currentUser.display_name)}</strong><span>@${escapeHtml(currentUser.username)} · ${roleLabel(currentUser.role)}</span></div></div><h2>Change password</h2><p>Use at least 12 characters.</p><form id="passwordForm" class="stacked-form"><label for="currentPassword">Current password</label><input id="currentPassword" name="current_password" type="password" autocomplete="current-password" required /><label for="newPassword">New password</label><input id="newPassword" name="new_password" type="password" autocomplete="new-password" minlength="12" required /><label for="confirmPassword">Confirm new password</label><input id="confirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required /><div class="form-error" id="accountError" role="alert" hidden></div><button class="primary-button" type="submit">Update password</button></form></section></div>`;
@@ -607,29 +621,65 @@ function closeModal() {
   if(findingForm&&currentRoute()==='red-tag'&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')location.hash='#/red-tag-home';
 }
 
-function openUserModal(kind, user = null) {
+/* For a Red Tag PIC account: tick the PIC names this person answers for. Those sections become their red tag list. */
+async function mountPicPicker(form, user, chosen = null) {
+  const role=form.querySelector('#userRole');
+  if(!role)return;
+  const box=document.createElement('fieldset');box.className='pic-picker';box.hidden=true;
+  box.innerHTML='<legend>PIC names</legend><p class="field-hint">They see every red tag in these sections, with their own on top.</p><div data-pic-options>Loading…</div>';
+  role.after(box);
+  const toggle=()=>{box.hidden=role.value!=='redtag_pic';};
+  role.addEventListener('change',toggle);toggle();
+  try{
+    const config=await api('/api/red-tags/settings');
+    if(!box.isConnected)return;
+    const owner=new Map(config.assignments.map(a=>[JSON.stringify([a.section,a.pic]),a.user_id]));
+    const names=new Map((config.accounts||[]).map(a=>[a.id,a.name]));
+    const picked=new Set((chosen||config.assignments.filter(a=>user&&a.user_id===user.id)).map(a=>JSON.stringify([a.section,a.pic])));
+    box.querySelector('[data-pic-options]').innerHTML=config.sections.map(s=>`<div class="pic-picker-section"><strong>${escapeHtml(s.name)}</strong><div>${s.pics.map(p=>{
+      const key=JSON.stringify([s.name,p]),taken=owner.has(key)&&owner.get(key)!==user?.id;
+      return `<label><input type="checkbox" data-pic-link="${escapeHtml(key)}" ${taken?'disabled':picked.has(key)?'checked':''}><span>${escapeHtml(p)}${taken?` <small>linked to ${escapeHtml(names.get(owner.get(key))||'another account')}</small>`:''}</span></label>`;}).join('')}</div></div>`).join('');
+    box.dataset.ready='1';
+  }catch(error){if(box.isConnected)box.querySelector('[data-pic-options]').textContent=error.message;}
+}
+/* The ticked names, or null when the account is not a PIC or the list never loaded (links then stay as they are). */
+function pickedPicLinks(form) {
+  const box=form.querySelector('.pic-picker');
+  if(!box||box.hidden||!box.dataset.ready)return null;
+  return [...box.querySelectorAll('[data-pic-link]:checked')].map(input=>{const [section,pic]=JSON.parse(input.dataset.picLink);return {section,pic};});
+}
+
+function openUserModal(kind, user = null, picLinks = null) {
   let title = '';
   let fields = '';
   if (kind === 'create') {
     title = 'Add a user';
-    fields = `<label for="userName">Username</label><input id="userName" name="username" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" required /><label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user">User — own patrols</option><option value="safety_committee">Safety Committee — Red Tag and Air Leak</option><option value="executive">Executive — all patrols</option><option value="admin">Administrator — all access</option></select><label for="userPassword">Initial password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /><p class="field-hint">Use at least 12 characters.</p>`;
+    fields = `<label for="userName">Username</label><input id="userName" name="username" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" required /><label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user">User — own patrols</option><option value="redtag_pic">Red Tag PIC — own sections only</option><option value="safety_committee">Safety Committee — Red Tag and Air Leak</option><option value="executive">Executive — all patrols</option><option value="admin">Administrator — all access</option></select><label for="userPassword">Initial password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /><p class="field-hint">Use at least 12 characters.</p>`;
   } else if (kind === 'edit') {
     title = `Edit ${user.display_name}`;
-    fields = `<label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" value="${escapeHtml(user.display_name)}" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user" ${user.role === 'user' ? 'selected' : ''}>User — own patrols</option><option value="safety_committee" ${user.role === 'safety_committee' ? 'selected' : ''}>Safety Committee — Red Tag and Air Leak</option><option value="executive" ${user.role === 'executive' ? 'selected' : ''}>Executive — all patrols</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator — all access</option></select><label for="userStatus">Status</label><select id="userStatus" name="active"><option value="true" ${user.active ? 'selected' : ''}>Active</option><option value="false" ${!user.active ? 'selected' : ''}>Inactive</option></select>${user.id === currentUser.id ? '<p class="field-hint">You cannot remove your own admin access.</p>' : ''}`;
+    fields = `<label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" value="${escapeHtml(user.display_name)}" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user" ${user.role === 'user' ? 'selected' : ''}>User — own patrols</option><option value="redtag_pic" ${user.role === 'redtag_pic' ? 'selected' : ''}>Red Tag PIC — own sections only</option><option value="safety_committee" ${user.role === 'safety_committee' ? 'selected' : ''}>Safety Committee — Red Tag and Air Leak</option><option value="executive" ${user.role === 'executive' ? 'selected' : ''}>Executive — all patrols</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator — all access</option></select><label for="userStatus">Status</label><select id="userStatus" name="active"><option value="true" ${user.active ? 'selected' : ''}>Active</option><option value="false" ${!user.active ? 'selected' : ''}>Inactive</option></select>${user.id === currentUser.id ? '<p class="field-hint">You cannot remove your own admin access.</p>' : ''}`;
   } else {
     title = `Reset password`;
     fields = `<p class="modal-description">Set a new password for ${escapeHtml(user.display_name)}. All current sessions for this user will end.</p><label for="userPassword">New password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />`;
   }
   modalBody.innerHTML = `<h2 id="modalTitle">${escapeHtml(title)}</h2><form id="userModalForm" class="stacked-form">${fields}<div class="form-error" id="modalError" role="alert" hidden></div><div class="modal-actions"><button class="secondary-button" type="button" id="cancelModal">Cancel</button><button class="primary-button" type="submit">${kind === 'create' ? 'Create user' : kind === 'edit' ? 'Save changes' : 'Reset password'}</button></div></form>`;
-  if(currentUser.role === 'executive') { modalBody.querySelectorAll('#userRole option').forEach(o => { if(o.value !== 'user') o.remove(); }); }
+  if(currentUser.role === 'executive') { modalBody.querySelectorAll('#userRole option').forEach(o => { if(!['user','redtag_pic'].includes(o.value)) o.remove(); }); }
   addPasswordToggles(modalBody);
   modalBackdrop.hidden = false;
+  mountPicPicker(document.getElementById('userModalForm'), user, picLinks);
   document.getElementById('cancelModal').addEventListener('click', closeModal);
   document.getElementById('userModalForm').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const submit = form.querySelector('button[type="submit"]');
     const data = Object.fromEntries(new FormData(form));
+    const links = pickedPicLinks(form);
+    if (links && !links.length) {
+      const output = document.getElementById('modalError'); output.hidden = false; output.textContent = 'Tick at least one PIC name.';
+      form.querySelector('[data-pic-link]:not(:disabled)')?.focus();
+      return;
+    }
+    if (links) data.pic_links = links;
     if (kind === 'edit') data.active = data.active === 'true';
     if (kind === 'edit') {
       // Optimistic: the row shows the change at once; a rejected save restores it and reopens the form.
@@ -648,11 +698,11 @@ function openUserModal(kind, user = null) {
         if (currentRoute() === 'users') await renderUsers(true);
       } catch (error) {
         if (currentRoute() !== 'users' || !currentUser) return;
-        openUserModal('edit', user);
+        openUserModal('edit', user, data.pic_links);
         const output = document.getElementById('modalError');
         if (output) { output.hidden = false; output.textContent = error.message; }
         const name = document.getElementById('displayName'); if (name) name.value = data.display_name;
-        const role = document.getElementById('userRole'); if (role) role.value = data.role;
+        const role = document.getElementById('userRole'); if (role) { role.value = data.role; role.dispatchEvent(new Event('change')); }
         const state = document.getElementById('userStatus'); if (state) state.value = String(data.active);
       }
       return;
@@ -675,6 +725,7 @@ function openUserModal(kind, user = null) {
 
 function currentRoute() {
   const key = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || (['admin','executive'].includes(currentUser?.role)?'dashboard':'home');
+  if(isPicAccount()&&['home','red-tag'].includes(key))return 'red-tag-pic';  // red-tag: links on older printed tags
   if(key==='compound-dashboard')return 'environmental-enforcement-register';
   if(key==='environmental-findings-dashboard')return 'environmental-inspection-register';
   return routes[key] ? key : 'home';
@@ -719,7 +770,7 @@ function startFloodNotifications() {
   const detail = popup.querySelector('[data-flood-popup-detail]');
   const detected = popup.querySelector('[data-flood-popup-time]');
   const seen = new Set();
-  popup.querySelector('a').hidden = currentUser?.role === 'safety_committee';
+  popup.querySelector('a').hidden = ['safety_committee','redtag_pic'].includes(currentUser?.role);
   let timer;
   let hideTimer;
   let stopped = false;
@@ -1042,8 +1093,9 @@ function renderPage() {
   if (!canAccessRoute(key)) { location.hash = '#/home'; return; }
   renderNav(key);
   renderMobileNavigation(key);
-  breadcrumb.textContent = key === 'flood-alert' ? 'Flood' : routes[key].title;
-  document.title = `${routes[key].title} · SHE Digital`;
+  const title = isPicAccount()&&key==='red-tag-pic' ? (isPicHistory()?'History':'My red tags') : routes[key].title;
+  breadcrumb.textContent = key === 'flood-alert' ? 'Flood' : title;
+  document.title = `${title} · SHE Digital`;
   if(isSafetyModuleRoute(key))syncModuleTabs();
   if (key === 'home') {content.innerHTML = renderHome();loadExecutiveOverview();SafetyCalendar.loadTodayCard(content.querySelector('[data-exec-calendar]'));SafetyCalendar.loadMine(content.querySelector('[data-my-events]'));}
   else if (key === 'patrol-home') renderPatrolHome();
@@ -1058,7 +1110,7 @@ function renderPage() {
   else if (key === 'red-tag-monthly') RedTagMonthly.render();
   else if (key === 'safety-calendar') SafetyCalendar.render();
   else if (key === 'red-tag-print') RedTagPrintPage.render();
-  else if (['red-tag','red-tag-pic'].includes(key)) renderGenba().then(()=>{const id=location.hash.split('/')[2];if(currentRoute()===key&&/^\d+$/.test(id||''))genbaDetail(id);else if(currentRoute()===key&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')genbaNew();});
+  else if (['red-tag','red-tag-pic'].includes(key)) renderGenba().then(()=>{const id=location.hash.split('/')[2];if(currentRoute()===key&&/^\d+$/.test(id||''))genbaDetail(id);else if(key==='red-tag'&&currentRoute()===key&&new URLSearchParams(location.hash.split('?')[1]||'').get('new')==='1')genbaNew();});
   else if (key === 'work-orders') renderWorkOrders();
   else if (key === 'flood-alert') renderFloodAlerts();
   else if (key === 'checklist-builder') renderChecklistBuilder();
@@ -1076,8 +1128,8 @@ function renderPage() {
   if (key === 'safety') loadSafetyPulse('safetyHomePulse');
   if (key === 'account') {
     addPasswordToggles(content);
-    content.querySelector('.narrow-page').insertAdjacentHTML('beforeend', SafetyCalendar.settingsCard() + installHelpCard());
-    SafetyCalendar.bindSettings(content);
+    content.querySelector('.narrow-page').insertAdjacentHTML('beforeend', (isPicAccount()?'':SafetyCalendar.settingsCard()) + installHelpCard());
+    if(!isPicAccount())SafetyCalendar.bindSettings(content);
   }
   window.scrollTo(0, 0);
   closeMenu();

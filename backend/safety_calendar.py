@@ -266,8 +266,9 @@ def _send_people(db_path, user_ids, message):
 
 
 def active_people(db):
+    # Red Tag PIC accounts have no calendar, so they are not offered.
     return [dict(id=r['id'], name=r['display_name'], role=r['role']) for r in db.execute(
-        'SELECT id,display_name,role FROM users WHERE active=1 ORDER BY display_name COLLATE NOCASE,id')]
+        "SELECT id,display_name,role FROM users WHERE active=1 AND role!='redtag_pic' ORDER BY display_name COLLATE NOCASE,id")]
 
 
 def set_people(h, db, event_id, data, user):
@@ -589,7 +590,7 @@ def broadcast(db, message, roles=None):
     """Push to every active account's phones, or only these roles. Phones with Event notifications on
     (My Account) are used; an account with none falls back to its Report to SHE alert phones, so each
     account is reached once per phone whichever switch it turned on. Returns delivery counts."""
-    who = 'u.active=1' + ('' if roles is None else " AND u.role IN (%s)" % ','.join(
+    who = "u.active=1 AND u.role!='redtag_pic'" + ('' if roles is None else " AND u.role IN (%s)" % ','.join(
         f"'{r}'" for r in roles if r in ('admin', 'executive', 'user', 'safety_committee')))
     first = reporting_alerts.deliver(db, 'calendar_push_subscriptions', who, (), message)
     second = reporting_alerts.deliver(db, 'reporting_push_subscriptions', who + ' AND NOT EXISTS '

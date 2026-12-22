@@ -361,6 +361,7 @@ const SafetyCalendar = (() => {
   async function syncBell() {
     const bell = document.getElementById('eventBell');
     if (!bell || !currentUser) return;
+    if (currentUser.role === 'redtag_pic') { bell.hidden = true; return; }  // no calendar on this account
     const on = await alertsOn();
     bell.hidden = false;
     bell.classList.toggle('is-off', !on);

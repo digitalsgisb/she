@@ -97,12 +97,71 @@ def date_key(value):
     date.fromisoformat(value)
     return value
 
+def pic_only(user):
+    return user['role'] == access.PIC_ROLE
+
+
+def same(value):
+    return value.strip().casefold()
+
+
+def pic_scope(db, user):
+    """The (section, PIC name) pairs linked to an account, and the sections they cover."""
+    pairs = {(same(r['section']), same(r['pic'])) for r in db.execute('SELECT section,pic FROM redtag_pic_accounts WHERE user_id=?', (user['id'],))}
+    return pairs, {section for section, _ in pairs}
+
+
+def pic_rows(db, user, history=False):
+    """A PIC account's open tags, or its closed ones for History: the PIC's own name first, then the rest of their sections; newest first."""
+    pairs, sections = pic_scope(db, user)
+    keys = [r for r in db.execute('SELECT id,section,pic,status,finding_date,assigned_user_id FROM redtag_findings')
+            if (r['status'] in ('Resolved', 'Closed')) == history and (r['assigned_user_id'] == user['id'] or same(r['section']) in sections)]
+    mine = {r['id'] for r in keys if r['assigned_user_id'] == user['id'] or (same(r['section']), same(r['pic'])) in pairs}
+    keys.sort(key=lambda r: (r['finding_date'], r['id']), reverse=True)
+    if history:
+        keys = keys[:500]  # the newest closed tags, whoever's they are
+    keys.sort(key=lambda r: r['id'] not in mine)
+    ids = [r['id'] for r in keys[:500]]
+    found = {r['id']: r for r in db.execute('SELECT * FROM redtag_findings WHERE id IN (' + ','.join('?' * len(ids)) + ')', ids)}
+    return [dict(row, mine=row['id'] in mine) for row in listed(db, [found[i] for i in ids])]
+
+
+def link_account(db, user_id, links):
+    """Give an account exactly these PIC names, and their unresolved red tags. A name already linked to someone else is refused."""
+    listed_pairs = {(s['name'], p) for s in settings(db)['sections'] for p in s['pics']}
+    if not isinstance(links, list) or len(links) > 300 or any(not isinstance(x, dict) for x in links):
+        raise ValueError('Choose PIC names from the list.')
+    pairs = [(x.get('section'), x.get('pic')) for x in links]
+    if any(not isinstance(v, str) for pair in pairs for v in pair) or not set(pairs) <= listed_pairs:
+        raise ValueError('The section/PIC list changed. Reopen this account and choose again.')
+    before = {(r['section'], r['pic']) for r in db.execute('SELECT section,pic FROM redtag_pic_accounts WHERE user_id=?', (user_id,))}
+    if set(pairs) == before:
+        return
+    for section, pic in set(pairs):
+        owner = db.execute('SELECT u.display_name FROM redtag_pic_accounts a JOIN users u ON u.id=a.user_id WHERE a.section=? AND a.pic=? AND a.user_id!=?',
+                           (section, pic, user_id)).fetchone()
+        if owner:
+            raise ValueError(f"{pic} in {section} is already linked to {owner['display_name']}. Change it in Red tag lists first.")
+    db.execute('DELETE FROM redtag_pic_accounts WHERE user_id=?', (user_id,))
+    db.executemany('INSERT INTO redtag_pic_accounts(section,pic,user_id) VALUES(?,?,?)', [(s, p, user_id) for s, p in set(pairs)])
+    for section, pic in before | set(pairs):
+        owner_id = user_id if (section, pic) in pairs else None
+        db.execute("UPDATE redtag_findings SET assigned_user_id=?,revision=revision+1 WHERE section=? AND pic=? AND status NOT IN ('Resolved','Closed') AND assigned_user_id IS NOT ?",
+                   (owner_id, section, pic, owner_id))
+    # An open Red tag lists window must reload rather than save its older links over these.
+    db.execute('UPDATE redtag_settings SET revision=revision+1 WHERE id=1')
+
+
 def settings(db, user=None):
     row = db.execute('SELECT * FROM redtag_settings WHERE id=1').fetchone()
     result = dict(sections=json.loads(row['sections_json']), revision=row['revision'],
                   stops=json.loads(row['stops_json']) if row['stops_json'] else DEFAULT_STOPS,
                   ranks=json.loads(row['ranks_json']) if row['ranks_json'] else DEFAULT_RANKS,
                   assignments=[dict(r) for r in db.execute('SELECT * FROM redtag_pic_accounts')])
+    if user and pic_only(user):
+        _, sections = pic_scope(db, user)
+        result['sections'] = [s for s in result['sections'] if same(s['name']) in sections]
+        result['assignments'] = [a for a in result['assignments'] if a['user_id'] == user['id']]
     if user and user['role'] in ('admin', 'executive'):
         result['accounts'] = [dict(id=u['id'], name=u['display_name'], username=u['username']) for u in db.execute('SELECT * FROM users WHERE active=1')
                               if set(access.features(u)) & {'red-tag', 'red-tag-pic'}]
@@ -210,7 +269,9 @@ def send_bytes(h, content, mime, filename=None, frameable=False, ranges=False):
     h.end_headers()
     h.wfile.write(content)
 
-def can_view(row, user):
+def can_view(db, row, user):
+    if pic_only(user) and same(row['section']) in pic_scope(db, user)[1]:
+        return True
     return 'red-tag' in access.features(user) or row['assigned_user_id'] == user['id']
 
 def get(h, db, path, user):
@@ -226,7 +287,7 @@ def get(h, db, path, user):
             parent = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(action_photo[1]),)).fetchone()
             photo = db.execute('SELECT after_photo,after_mime FROM redtag_updates WHERE id=? AND finding_id=?',
                                (int(action_photo[2]), int(action_photo[1]))).fetchone()
-            if not parent or not can_view(parent, user) or not photo or not photo['after_photo']:
+            if not parent or not can_view(db, parent, user) or not photo or not photo['after_photo']:
                 h.error_json(404, 'Photo not found.')
             else:
                 send_bytes(h, photo['after_photo'], photo['after_mime'])
@@ -234,7 +295,7 @@ def get(h, db, path, user):
         media = re.fullmatch(r'/api/red-tags/(\d+)/media/(\d+)', path)
         if media:
             parent = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(media[1]),)).fetchone()
-            if not parent or not can_view(parent, user):
+            if not parent or not can_view(db, parent, user):
                 h.error_json(404, 'Attachment not found.')
             else:
                 send_media(h, db, parent['id'], int(media[2]))
@@ -242,7 +303,7 @@ def get(h, db, path, user):
         match = re.fullmatch(r'/api/red-tags/(\d+)(/photo)?', path)
         if match:
             row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(match[1]),)).fetchone()
-            if not row or not can_view(row, user):
+            if not row or not can_view(db, row, user):
                 h.error_json(404, 'Finding not found.')
             elif match[2]:
                 send_bytes(h, row['photo'], row['photo_mime'])
@@ -257,6 +318,11 @@ def get(h, db, path, user):
             return
         if path not in ('/api/red-tags', '/api/red-tags/print', '/api/red-tags/export'):
             h.error_json(404, 'Not found.')
+            return
+        if pic_only(user):
+            # Whatever the query, a PIC account gets its own sections only (access.py allows it no print or export).
+            history = parse_qs(urlsplit(h.path).query).get('view') == ['history']
+            h.send_json(200, dict(findings=pic_rows(db, user, history)))
             return
         query = parse_qs(urlsplit(h.path).query)
         day = date_key(query.get('date', [datetime.now(TZ).date().isoformat()])[0])
@@ -298,7 +364,7 @@ def get(h, db, path, user):
             rows = db.execute("SELECT * FROM redtag_findings WHERE status NOT IN ('Resolved','Closed') ORDER BY finding_date DESC,id DESC LIMIT 500").fetchall()
         else:
             rows = db.execute('SELECT * FROM redtag_findings WHERE finding_date=? ORDER BY id', (day,)).fetchall()
-        rows = [row for row in rows if can_view(row, user)]
+        rows = [row for row in rows if can_view(db, row, user)]
         if path.endswith('/print'):
             import redtag_public
             page = print_html(rows, day, lambda finding_id: redtag_public.link(db, finding_id), embedded=query.get('embed') == ['1'])
@@ -410,7 +476,7 @@ def change(h, db, path, method, data, user):
                 raise ValueError('Select valid findings to confirm printed.')
             for key in set(ids):
                 row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (key,)).fetchone()
-                if not row or not can_view(row, user):
+                if not row or not can_view(db, row, user):
                     h.error_json(404, 'Finding not found.')
                     return
             for key in set(ids):
@@ -429,13 +495,18 @@ def change(h, db, path, method, data, user):
         if method == 'PATCH' and match:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (int(match[1]),)).fetchone()
-            if not row or not can_view(row, user):
+            if not row or not can_view(db, row, user):
                 h.error_json(404, 'Finding not found.')
+                return
+            if pic_only(user) and row['status'] in ('Resolved', 'Closed'):
+                h.error_json(409, 'This red tag is already closed.')
                 return
             # Anyone who can see a red tag can post an update on it, whoever raised it or is assigned to it.
             status, note = data.get('status'), data.get('note', '')
             if status not in STATUSES or not isinstance(note, str) or not 1 <= len(note.strip()) <= 2000:
                 raise ValueError('Choose a valid status and add an action note of up to 2,000 characters.')
+            if pic_only(user) and status not in ('In progress', 'Closed'):
+                raise ValueError('Save progress or close the red tag.')
             # The PIC closes a tag by sending the after photo; only Executives/Admins can resolve or close without one.
             photos, video = evidence(data, 'after_photos', 'after_video', 'after_photo')
             pic_closing = status == 'Closed' and bool(photos)

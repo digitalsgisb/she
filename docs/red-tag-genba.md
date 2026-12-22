@@ -4,9 +4,9 @@ Open **Safety → Red Tag · Safety genba** to record the Tuesday committee insp
 
 ## Set up committee and PIC accounts
 
-1. In **User Management**, create each account. Keep PICs as the **User** role.
+1. In **User Management**, create each account. For a PIC who only follows up red tags, choose **Red Tag PIC** and tick their PIC names (see Red Tag PIC accounts below).
 2. Give committee members the **Safety Committee** role. Workspace tools are shared by all accounts; no feature checkboxes are needed.
-3. In **Red Tag → Red tag lists → Sections & PICs**, link each section/PIC name to the corresponding login account. Unlinked PIC names can still be recorded, but no account receives that finding until linked.
+3. In **Red Tag → Red tag lists → Sections & PICs**, check that each section/PIC name is linked to the right login account. Names ticked in User Management already show here. Unlinked PIC names can still be recorded, but no account receives that finding until linked.
 4. Share the same deployed SHE Digital URL with each PIC. They can install it to their phone's Home Screen using the existing installation instructions. PICs open **My Red Tag Actions** from Home or More.
 
 The initial section/PIC list contains all 17 pairs supplied, across 10 sections. Executives and Admins can add, rename, or remove section and PIC names. Editing names preserves the original text on historical findings. Changing the account for an unchanged section/PIC pair reassigns unresolved findings for that pair. Removing or renaming a pair leaves existing assigned findings with their current owner; create the desired current mapping before recording new findings. Closed/resolved findings retain their assignee.
@@ -49,7 +49,17 @@ Printing has its own tab, **Red Tag → Print** (desktop only, not shown to Safe
 
 ## Roles and existing installations
 
-All accounts share workspace features; per-account feature selections are no longer used. Roles still control privileged actions. Administrators and Executives can open dashboards. Executives can manage regular User accounts, and Admins manage all accounts, including Safety Committee.
+All accounts share workspace features; per-account feature selections are no longer used. Roles still control privileged actions. Administrators and Executives can open dashboards. Executives can manage User and Red Tag PIC accounts, and Admins manage all accounts, including Safety Committee.
+
+### Red Tag PIC accounts
+
+A Red Tag PIC account only follows up red tags. It opens on **My red tags**; the other pages are **History** and My Account.
+
+- **Setup:** in User Management, choose the role and tick the person's PIC names. The sections of those names become their list. A name belongs to one account; to move it, change it in Red tag lists first.
+- **List:** **Assigned to you** (tags in their own PIC names) comes first, then **Others in your section**. It holds open and in-progress tags only.
+- **History:** the closed tags of their sections (newest 500), read-only, grouped by month and section with their own first in each section.
+- **Follow-up:** they can save progress, or close a tag with a note and an after photo, on any open tag in their sections. They cannot reopen, create, edit, delete, print or export.
+- The server enforces this: tags from other sections return 404 and every other module returns 403. Flood emergency pop-ups still reach them.
 
 ### Safety Committee accounts
 

@@ -150,7 +150,7 @@ class PicMigrationTests(unittest.TestCase):
                 server.init_db()
                 server.init_db()
                 with server.database() as db:
-                    self.assertEqual(tuple(db.execute('SELECT * FROM users').fetchone()), (7, 'member', 'Member', 'hash', 'safety_committee', 1, 123, '[]'))
+                    self.assertEqual(tuple(db.execute('SELECT * FROM users').fetchone())[:8], (7, 'member', 'Member', 'hash', 'safety_committee', 1, 123, '[]'))
                     db.execute("UPDATE users SET role='redtag_pic' WHERE id=7")
                     self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
             finally:

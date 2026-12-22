@@ -512,7 +512,7 @@ function renderAccount() {
 
 function renderUserRow(user) {
   const self = user.id === currentUser.id;
-  return `<div class="user-row" data-user-row="${user.id}"><span class="user-avatar">${escapeHtml(user.display_name.charAt(0).toUpperCase())}</span><div class="user-primary"><strong>${escapeHtml(user.display_name)}${self ? ' <small>(you)</small>' : ''}</strong><span>@${escapeHtml(user.username)}</span></div><span class="role-badge">${roleLabel(user.role)}</span><span class="state-badge ${user.active ? 'enabled' : 'disabled'}"><i></i>${user.active ? 'Active' : 'Inactive'}</span><div class="user-actions"><button type="button" data-edit-user="${user.id}">Edit</button><button type="button" data-reset-user="${user.id}">Reset password</button></div></div>`;
+  return `<div class="user-row" data-user-row="${user.id}"><span class="user-avatar">${escapeHtml(user.display_name.charAt(0).toUpperCase())}</span><div class="user-primary"><strong>${escapeHtml(user.display_name)}${self ? ' <small>(you)</small>' : ''}</strong><span>@${escapeHtml(user.username)}</span></div><span class="role-badge">${roleLabel(user.role)}</span><span class="state-badge ${user.active ? 'enabled' : 'disabled'}"><i></i>${user.active ? 'Active' : 'Inactive'}</span><div class="user-actions"><button type="button" data-edit-user="${user.id}">Edit</button><button type="button" data-reset-user="${user.id}">Reset password</button>${self ? '' : `<button type="button" class="user-delete" data-delete-user="${user.id}">Delete</button>`}</div></div>`;
 }
 
 async function renderUsers(quiet = false) {
@@ -657,7 +657,7 @@ function openUserModal(kind, user = null, picLinks = null) {
     fields = `<label for="userName">Username</label><input id="userName" name="username" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" required /><label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user">User — own patrols</option><option value="redtag_pic">Red Tag PIC — own sections only</option><option value="safety_committee">Safety Committee — Red Tag and Air Leak</option><option value="executive">Executive — all patrols</option><option value="admin">Administrator — all access</option></select><label for="userPassword">Initial password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required /><p class="field-hint">Use at least 12 characters.</p>`;
   } else if (kind === 'edit') {
     title = `Edit ${user.display_name}`;
-    fields = `<label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" value="${escapeHtml(user.display_name)}" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user" ${user.role === 'user' ? 'selected' : ''}>User — own patrols</option><option value="redtag_pic" ${user.role === 'redtag_pic' ? 'selected' : ''}>Red Tag PIC — own sections only</option><option value="safety_committee" ${user.role === 'safety_committee' ? 'selected' : ''}>Safety Committee — Red Tag and Air Leak</option><option value="executive" ${user.role === 'executive' ? 'selected' : ''}>Executive — all patrols</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator — all access</option></select><label for="userStatus">Status</label><select id="userStatus" name="active"><option value="true" ${user.active ? 'selected' : ''}>Active</option><option value="false" ${!user.active ? 'selected' : ''}>Inactive</option></select>${user.id === currentUser.id ? '<p class="field-hint">You cannot remove your own admin access.</p>' : ''}`;
+    fields = `<label for="userName">Username</label><input id="userName" name="username" autocomplete="off" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" value="${escapeHtml(user.username)}" required /><label for="displayName">Display name</label><input id="displayName" name="display_name" maxlength="80" value="${escapeHtml(user.display_name)}" required /><label for="userRole">Role</label><select id="userRole" name="role"><option value="user" ${user.role === 'user' ? 'selected' : ''}>User — own patrols</option><option value="redtag_pic" ${user.role === 'redtag_pic' ? 'selected' : ''}>Red Tag PIC — own sections only</option><option value="safety_committee" ${user.role === 'safety_committee' ? 'selected' : ''}>Safety Committee — Red Tag and Air Leak</option><option value="executive" ${user.role === 'executive' ? 'selected' : ''}>Executive — all patrols</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator — all access</option></select><label for="userStatus">Status</label><select id="userStatus" name="active"><option value="true" ${user.active ? 'selected' : ''}>Active</option><option value="false" ${!user.active ? 'selected' : ''}>Inactive</option></select>${user.id === currentUser.id ? '<p class="field-hint">You cannot remove your own admin access.</p>' : ''}`;
   } else {
     title = `Reset password`;
     fields = `<p class="modal-description">Set a new password for ${escapeHtml(user.display_name)}. All current sessions for this user will end.</p><label for="userPassword">New password</label><input id="userPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />`;
@@ -689,7 +689,7 @@ function openUserModal(kind, user = null, picLinks = null) {
       closeModal();
       try {
         const result = await SHEUI.optimistic(row, {
-          apply: () => { Object.assign(user, {display_name: data.display_name, role: data.role, active: data.active}); paint(); return () => { Object.assign(user, before); paint(); }; },
+          apply: () => { Object.assign(user, {username: data.username.trim().toLowerCase(), display_name: data.display_name, role: data.role, active: data.active}); paint(); return () => { Object.assign(user, before); paint(); }; },
           commit: () => api(`/api/users/${user.id}`, 'PATCH', data)
         });
         Object.assign(user, result.user);
@@ -701,6 +701,7 @@ function openUserModal(kind, user = null, picLinks = null) {
         openUserModal('edit', user, data.pic_links);
         const output = document.getElementById('modalError');
         if (output) { output.hidden = false; output.textContent = error.message; }
+        const username = document.getElementById('userName'); if (username) username.value = data.username;
         const name = document.getElementById('displayName'); if (name) name.value = data.display_name;
         const role = document.getElementById('userRole'); if (role) { role.value = data.role; role.dispatchEvent(new Event('change')); }
         const state = document.getElementById('userStatus'); if (state) state.value = String(data.active);
@@ -721,6 +722,16 @@ function openUserModal(kind, user = null, picLinks = null) {
     } finally { submit.disabled = false; }
   });
   modalBody.querySelector('input,select')?.focus();
+}
+
+async function deleteUser(user, button) {
+  if (!window.confirm(`Delete ${user.display_name} (@${user.username})?\n\nThey can no longer sign in. This cannot be undone. Their past records stay.`)) return;
+  button.disabled = true;
+  try {
+    await api(`/api/users/${user.id}`, 'DELETE', {});
+    notify(`Account deleted: ${user.display_name}`);
+    if (currentRoute() === 'users') await renderUsers(true);
+  } catch (error) { button.disabled = false; notify(error.message); }
 }
 
 function currentRoute() {
@@ -1193,6 +1204,8 @@ content.addEventListener('click', event => {
   if (event.target.closest('[data-create-user]')) openUserModal('create');
   const edit = event.target.closest('[data-edit-user]');
   if (edit) openUserModal('edit', managedUsers.find(user => user.id === Number(edit.dataset.editUser)));
+  const removal = event.target.closest('[data-delete-user]');
+  if (removal) deleteUser(managedUsers.find(user => user.id === Number(removal.dataset.deleteUser)), removal);
   const reset = event.target.closest('[data-reset-user]');
   if (reset) openUserModal('reset', managedUsers.find(user => user.id === Number(reset.dataset.resetUser)));
 });

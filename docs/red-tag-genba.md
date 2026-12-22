@@ -51,6 +51,8 @@ Printing has its own tab, **Red Tag → Print** (desktop only, not shown to Safe
 
 All accounts share workspace features; per-account feature selections are no longer used. Roles still control privileged actions. Administrators and Executives can open dashboards. Executives can manage User and Red Tag PIC accounts, and Admins manage all accounts, including Safety Committee.
 
+**Edit** in User Management corrects a username or name; the password stays the same. **Delete** removes an account: it can no longer sign in, its username is free again, and its PIC names and open red tags are unlinked. Past patrols, red tags and reports keep the person's name. Deleting cannot be undone; use **Inactive** for a temporary stop. You cannot delete your own account, and Executives can delete User and Red Tag PIC accounts only.
+
 ### Red Tag PIC accounts
 
 A Red Tag PIC account only follows up red tags. It opens on **My red tags**; the other pages are **History** and My Account.

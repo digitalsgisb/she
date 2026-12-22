@@ -242,6 +242,8 @@ def init_db() -> None:
                 db.execute("PRAGMA foreign_keys=ON")
         if "feature_access" not in {r["name"] for r in db.execute("PRAGMA table_info(users)")}:
             db.execute("ALTER TABLE users ADD COLUMN feature_access TEXT")
+        if "deleted_at" not in {r["name"] for r in db.execute("PRAGMA table_info(users)")}:
+            db.execute("ALTER TABLE users ADD COLUMN deleted_at INTEGER")
         flood_alerts.init_db(db)
 
 
@@ -517,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
             with database() as db:
                 if self.authorize(db, admin=True):
                     actor = self.session(db)[0]
-                    users = db.execute("SELECT * FROM users WHERE role IN ('user','redtag_pic') OR ?='admin' ORDER BY created_at DESC,id DESC", (actor["role"],)).fetchall()
+                    users = db.execute("SELECT * FROM users WHERE deleted_at IS NULL AND (role IN ('user','redtag_pic') OR ?='admin') ORDER BY created_at DESC,id DESC", (actor["role"],)).fetchall()
                     self.send_json(200, {"users": [public_user(user) for user in users]})
             return
         if path == '/api/patrol-templates':
@@ -692,7 +694,7 @@ class Handler(BaseHTTPRequestHandler):
         self.change_request("PATCH")
 
     def do_DELETE(self) -> None:
-        if not re.fullmatch(r'/api/red-tags/\d+|/api/safety-calendar/events/\d+', urlsplit(self.path).path):
+        if not re.fullmatch(r'/api/red-tags/\d+|/api/safety-calendar/events/\d+|/api/users/\d+', urlsplit(self.path).path):
             self.error_json(404, 'Not found.')
             return
         self.change_request('DELETE')
@@ -779,6 +781,9 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/users/(\d+)", path)
             if method == "PATCH" and match:
                 self.update_user(db, user, int(match.group(1)), data)
+                return
+            if method == "DELETE" and match:
+                self.delete_user(db, user, int(match.group(1)))
                 return
             match = re.fullmatch(r"/api/users/(\d+)/reset-password", path)
             if method == "POST" and match:
@@ -1357,11 +1362,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def update_user(self, db: sqlite3.Connection, actor: sqlite3.Row, user_id: int, data: dict) -> None:
         db.execute("BEGIN IMMEDIATE")
-        target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        target = db.execute("SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (user_id,)).fetchone()
         if not target:
             self.error_json(404, "User not found.")
             return
-        if not data or set(data) - {"display_name", "role", "active", "features", "pic_links"}:
+        if not data or set(data) - {"username", "display_name", "role", "active", "features", "pic_links"}:
             self.error_json(400, "Invalid update.")
             return
         name = str(data.get("display_name", target["display_name"])).strip()
@@ -1389,6 +1394,16 @@ class Handler(BaseHTTPRequestHandler):
             if count <= 1:
                 self.error_json(400, "At least one active admin is required.")
                 return
+        if "username" in data:
+            username = data["username"].strip().lower() if isinstance(data["username"], str) else ""
+            if username != target["username"].lower():
+                if not USERNAME_RE.fullmatch(username):
+                    self.error_json(400, "Usernames need 3–32 letters, numbers, dots, dashes or underscores.")
+                    return
+                if db.execute("SELECT 1 FROM users WHERE username=? AND id!=?", (username, user_id)).fetchone():
+                    self.error_json(409, "That username is already in use.")
+                    return
+                db.execute("UPDATE users SET username=? WHERE id=?", (username, user_id))
         db.execute("UPDATE users SET display_name=?,role=?,active=? WHERE id=?", (name, role, int(active), user_id))
         db.execute("UPDATE users SET feature_access=? WHERE id=?", (feature_access, user_id))
         if not self.link_pic(db, user_id, data):
@@ -1399,12 +1414,35 @@ class Handler(BaseHTTPRequestHandler):
         db.commit()
         self.send_json(200, {"user": public_user(updated)})
 
+    def delete_user(self, db: sqlite3.Connection, actor: sqlite3.Row, user_id: int) -> None:
+        """Remove an account for good. Its row stays, hidden, so past patrols, red tags and reports keep the person's name."""
+        db.execute("BEGIN IMMEDIATE")
+        target = db.execute("SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (user_id,)).fetchone()
+        if not target:
+            self.error_json(404, "User not found.")
+            return
+        if actor["role"] == "executive" and target["role"] not in access.EXECUTIVE_MANAGED:
+            self.error_json(403, "Executives can manage User and Red Tag PIC accounts only.")
+            return
+        if user_id == actor["id"]:  # so an active admin always remains
+            self.error_json(400, "You cannot delete your own account.")
+            return
+        # "~" is not allowed in usernames, so the old one is free and the new one can never clash or sign in.
+        db.execute("UPDATE users SET username=?,password_hash='',active=0,deleted_at=? WHERE id=?", (f"~deleted-{user_id}", int(time.time()), user_id))
+        db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+        redtag.link_account(db, user_id, [])
+        db.execute("UPDATE redtag_findings SET assigned_user_id=NULL,revision=revision+1 WHERE assigned_user_id=? AND status NOT IN ('Resolved','Closed')", (user_id,))
+        db.execute("DELETE FROM calendar_event_people WHERE user_id=? AND event_id IN (SELECT id FROM calendar_events WHERE event_date>=?)",
+                   (user_id, safety_calendar.today().isoformat()))
+        db.commit()
+        self.send_json(200, {"ok": True})
+
     def reset_password(self, db: sqlite3.Connection, actor_id: int, user_id: int, data: dict) -> None:
         password = data.get("password")
         if not valid_password(password):
             self.error_json(400, "Password must contain 12–128 characters.")
             return
-        if not db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM users WHERE id=? AND deleted_at IS NULL", (user_id,)).fetchone():
             self.error_json(404, "User not found.")
             return
         db.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id))

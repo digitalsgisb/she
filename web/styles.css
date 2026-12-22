@@ -670,3 +670,4 @@ body:has(.cmms-photo-viewer[open]){overflow:hidden}
   .flood-condition-grid { gap: 8px; }
   .flood-forecast { padding-left: 10px; }
 }
+.user-actions .user-delete{color:oklch(0.477 0.158 28.1)}

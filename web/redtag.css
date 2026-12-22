@@ -235,3 +235,18 @@
  [data-genba-records] .she-record-link:focus-visible{outline:0}
  [data-genba-records] .she-record-link:focus-visible::after{outline:3px solid var(--ds-brand-500);outline-offset:-3px}
 }
+/* PIC account: filters with one choice are left out, and the PIC names in the account form. */
+.genba-filters select[hidden]{display:none}
+.pic-picker{min-width:0;margin:8px 0 0;padding:12px;border:1px solid var(--ds-border);border-radius:12px}
+.pic-picker[hidden]{display:none}
+.pic-picker legend{padding:0 4px;font-size:12px;font-weight:800}
+.pic-picker [data-pic-options]{max-height:260px;margin-top:8px;overflow-y:auto}
+.pic-picker-section{padding:8px 0;border-top:1px solid var(--ds-border)}
+.pic-picker-section:first-child{border-top:0}
+.pic-picker-section>strong{font-size:13px}
+.pic-picker-section>div{display:flex;flex-wrap:wrap;gap:0 18px}
+.stacked-form .pic-picker label{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;font-size:14px;font-weight:500;cursor:pointer}
+.stacked-form .pic-picker input{flex:none;width:20px;height:20px;margin:0;padding:0}
+.pic-picker label:has(:disabled){color:var(--ds-text-muted);cursor:not-allowed}
+@media(max-width:760px){.mobile-tabbar.pic-navigation{grid-template-columns:repeat(3,minmax(0,1fr));width:min(380px,calc(100% - 20px))}}
+.genba-completed-toggle{margin-bottom:12px}

@@ -138,7 +138,7 @@ def init_db() -> None:
                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 display_name TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK (role IN ('admin', 'executive', 'user', 'safety_committee')),
+                role TEXT NOT NULL CHECK (role IN ('admin', 'executive', 'user', 'safety_committee', 'redtag_pic')),
                 active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
                 created_at INTEGER NOT NULL
             );
@@ -216,7 +216,7 @@ def init_db() -> None:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
         db.commit()
         schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()[0]
-        if "'safety_committee'" not in schema:
+        if "'redtag_pic'" not in schema:
             # Expand the role CHECK on existing installations. Rebuild only that table,
             # keeping IDs so sessions and patrols continue to refer to the same users.
             db.execute("PRAGMA foreign_keys=OFF")
@@ -224,7 +224,7 @@ def init_db() -> None:
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("CREATE TABLE users_new (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, "
                            "display_name TEXT NOT NULL, password_hash TEXT NOT NULL, "
-                           "role TEXT NOT NULL CHECK (role IN ('admin', 'executive', 'user', 'safety_committee')), "
+                           "role TEXT NOT NULL CHECK (role IN ('admin', 'executive', 'user', 'safety_committee', 'redtag_pic')), "
                            "active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), created_at INTEGER NOT NULL, feature_access TEXT)")
                 columns = "id,username,display_name,password_hash,role,active,created_at"
                 if "feature_access" in {r["name"] for r in db.execute("PRAGMA table_info(users)")}:
@@ -418,6 +418,9 @@ class Handler(BaseHTTPRequestHandler):
         if user["role"] == "safety_committee" and not self.committee_allows():
             self.error_json(403, "Safety Committee accounts can use Red Tag and Air Leak only.")
             return None
+        if user["role"] == access.PIC_ROLE and not access.pic_allows(urlsplit(self.path).path, self.command):
+            self.error_json(403, "Red Tag PIC accounts can follow up red tags only.")
+            return None
         if admin and user["role"] not in ("admin", "executive"):
             self.error_json(HTTPStatus.FORBIDDEN, "Admin access required.")
             return None
@@ -514,7 +517,7 @@ class Handler(BaseHTTPRequestHandler):
             with database() as db:
                 if self.authorize(db, admin=True):
                     actor = self.session(db)[0]
-                    users = db.execute("SELECT * FROM users WHERE role='user' OR ?='admin' ORDER BY created_at DESC,id DESC", (actor["role"],)).fetchall()
+                    users = db.execute("SELECT * FROM users WHERE role IN ('user','redtag_pic') OR ?='admin' ORDER BY created_at DESC,id DESC", (actor["role"],)).fetchall()
                     self.send_json(200, {"users": [public_user(user) for user in users]})
             return
         if path == '/api/patrol-templates':
@@ -768,8 +771,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.error_json(403, "Executive or Admin access required.")
                 return
             if method == "POST" and path == "/api/users":
-                if user["role"] == "executive" and data.get("role", "user") != "user":
-                    self.error_json(403, "Executives can create regular user accounts only.")
+                if user["role"] == "executive" and data.get("role", "user") not in access.EXECUTIVE_MANAGED:
+                    self.error_json(403, "Executives can create User and Red Tag PIC accounts only.")
                     return
                 self.create_user(db, data)
                 return
@@ -780,8 +783,8 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/users/(\d+)/reset-password", path)
             if method == "POST" and match:
                 target = db.execute("SELECT role FROM users WHERE id=?", (int(match.group(1)),)).fetchone()
-                if user["role"] == "executive" and (not target or target["role"] != "user"):
-                    self.error_json(403, "Executives can manage regular user accounts only.")
+                if user["role"] == "executive" and (not target or target["role"] not in access.EXECUTIVE_MANAGED):
+                    self.error_json(403, "Executives can manage User and Red Tag PIC accounts only.")
                     return
                 self.reset_password(db, user["id"], int(match.group(1)), data)
                 return
@@ -1317,7 +1320,7 @@ class Handler(BaseHTTPRequestHandler):
         name = str(data.get("display_name", "")).strip()
         role = data.get("role", "user")
         password = data.get("password")
-        if not USERNAME_RE.fullmatch(username) or not 1 <= len(name) <= 80 or role not in ("admin", "executive", "user", "safety_committee") or not valid_password(password):
+        if not USERNAME_RE.fullmatch(username) or not 1 <= len(name) <= 80 or role not in access.ROLES or not valid_password(password):
             self.error_json(400, "Enter a valid username, display name, role and password of at least 12 characters.")
             return
         try:
@@ -1325,15 +1328,32 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as error:
             self.error_json(400, str(error))
             return
+        if "pic_links" in data and role != access.PIC_ROLE:
+            self.error_json(400, "Only Red Tag PIC accounts have PIC names.")
+            return
         try:
             cursor = db.execute("INSERT INTO users(username,display_name,password_hash,role,active,created_at) VALUES(?,?,?,?,1,?)", (username, name, hash_password(password), role, int(time.time())))
         except sqlite3.IntegrityError:
             self.error_json(409, "That username is already in use.")
             return
         db.execute("UPDATE users SET feature_access=? WHERE id=?", (feature_access, cursor.lastrowid))
+        if not self.link_pic(db, cursor.lastrowid, data):
+            return
         created = db.execute("SELECT * FROM users WHERE id=?", (cursor.lastrowid,)).fetchone()
         db.commit()
         self.send_json(201, {"user": public_user(created)})
+
+    def link_pic(self, db: sqlite3.Connection, user_id: int, data: dict) -> bool:
+        """Save the PIC names chosen for an account. On a problem, undo the whole account change and say why."""
+        if "pic_links" not in data:
+            return True
+        try:
+            redtag.link_account(db, user_id, data["pic_links"])
+            return True
+        except ValueError as error:
+            db.rollback()
+            self.error_json(400, str(error))
+            return False
 
     def update_user(self, db: sqlite3.Connection, actor: sqlite3.Row, user_id: int, data: dict) -> None:
         db.execute("BEGIN IMMEDIATE")
@@ -1341,17 +1361,20 @@ class Handler(BaseHTTPRequestHandler):
         if not target:
             self.error_json(404, "User not found.")
             return
-        if not data or set(data) - {"display_name", "role", "active", "features"}:
+        if not data or set(data) - {"display_name", "role", "active", "features", "pic_links"}:
             self.error_json(400, "Invalid update.")
             return
         name = str(data.get("display_name", target["display_name"])).strip()
         role = data.get("role", target["role"])
         active = data.get("active", bool(target["active"]))
-        if not 1 <= len(name) <= 80 or role not in ("admin", "executive", "user", "safety_committee") or not isinstance(active, bool):
+        if not 1 <= len(name) <= 80 or role not in access.ROLES or not isinstance(active, bool):
             self.error_json(400, "Invalid user details.")
             return
-        if actor["role"] == "executive" and (target["role"] != "user" or role != "user"):
-            self.error_json(403, "Executives can manage regular user accounts only.")
+        if actor["role"] == "executive" and not {target["role"], role} <= set(access.EXECUTIVE_MANAGED):
+            self.error_json(403, "Executives can manage User and Red Tag PIC accounts only.")
+            return
+        if "pic_links" in data and role != access.PIC_ROLE:
+            self.error_json(400, "Only Red Tag PIC accounts have PIC names.")
             return
         try:
             feature_access = access.validate(data["features"]) if "features" in data else target["feature_access"]
@@ -1368,6 +1391,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
         db.execute("UPDATE users SET display_name=?,role=?,active=? WHERE id=?", (name, role, int(active), user_id))
         db.execute("UPDATE users SET feature_access=? WHERE id=?", (feature_access, user_id))
+        if not self.link_pic(db, user_id, data):
+            return
         if not active:
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
         updated = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()

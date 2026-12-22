@@ -66,7 +66,7 @@ async function loadPatrolHome(root=content.querySelector('.patrol-home-page')) {
   finally{delete root.dataset.loading;button.disabled=false;}
 }
 
-const isSafetyModuleRoute=key=>safetyItems.includes(safetyModule(key));
+const isSafetyModuleRoute=key=>currentUser?.role!=='redtag_pic'&&safetyItems.includes(safetyModule(key));
 function moveModuleTabIndicator(nav){
   const selected=nav.querySelector('a[aria-current="page"]');
   if(!selected)return;

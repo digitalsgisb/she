@@ -25,9 +25,11 @@ const genbaStatusTone = status => ({'Open':'rt-tone-open','In progress':'rt-tone
 const genbaShortDate=day=>/^\d{4}-\d{2}-\d{2}$/.test(day||'')?new Date(day+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}):day;
 /* A PIC list has no month headings, so tags from an earlier year say so. */
 const genbaPicDate=day=>genbaShortDate(day)+(String(day).slice(0,4)===genbaDate.slice(0,4)?'':' '+String(day).slice(0,4));
+/* Sent back by SHE and not updated since. */
+const genbaReturned=r=>r.status==='Open'&&Boolean(r.return_note);
 function genbaTable(rows){
   return SHEStats.recordsTable(rows.map(r=>({genbaId:r.id,title:r.section,reference:r.red_tag_id,date:(isPicAccount()&&!isPicHistory()?genbaPicDate:genbaShortDate)(r.finding_date),
-    context:[r.machine,r.pic].filter(Boolean).join(' · '),description:r.hazard,status:/awaiting review/i.test(r.status)?'For review':r.status,statusTone:genbaStatusTone(r.status),
+    context:[r.machine,r.pic].filter(Boolean).join(' · '),description:r.hazard,status:genbaReturned(r)?'Returned':/awaiting review/i.test(r.status)?'For review':r.status,statusTone:genbaStatusTone(r.status),
     photo_url:'/api/red-tags/'+r.id+'/photo',after_url:r.after_url,badge:r.imported?'AppSheet':''})));
 }
 /* The list is split by month (newest first), then by section (A–Z) inside each month. */
@@ -263,12 +265,34 @@ async function genbaEditDetails(r) {
   };
 }
 
+/* Executives send an update back to the PIC: the tag opens again and shows the reason. */
+function genbaReturn(r) {
+  modalBody.innerHTML='<h2 id="modalTitle">Return '+escapeHtml(r.red_tag_id)+'</h2><p class="modal-description">It opens again for the PIC. The last update stays in the history.</p>'
+    +'<form id="genbaReturnForm" class="genba-form stacked-form" novalidate><label>What needs to be corrected?<textarea name="reason" maxlength="1000" rows="4" required></textarea></label>'
+    +'<p class="form-error" data-genba-error hidden></p><div class="modal-actions"><button type="button" class="secondary-button" id="genbaReturnCancel">Cancel</button><button type="submit" class="primary-button">Return red tag</button></div></form>';
+  const form=document.getElementById('genbaReturnForm');
+  form.elements.reason.focus();
+  document.getElementById('genbaReturnCancel').onclick=()=>genbaDetail(r.id);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('[type=submit]'),reason=form.elements.reason.value.trim();
+    if(!reason){form.elements.reason.focus();genbaError(new Error('Say what needs to be corrected.'),form);return;}
+    button.disabled=true;
+    try{
+      await api('/api/red-tags/'+r.id+'/return','POST',{reason,revision:r.revision});
+      notify('Red tag returned: '+r.red_tag_id);
+      await genbaDetail(r.id);
+      refreshGenbaSource().catch(()=>{});
+    }catch(error){genbaError(error,form);button.disabled=false;}
+  };
+}
+
 async function genbaDetail(id) {
   try {
     const route=currentRoute();const result=await api('/api/red-tags/'+id);if((!genbaRouteActive()&&!['red-tag-home','red-tag-dashboard','red-tag-monthly'].includes(currentRoute()))||currentRoute()!==route)return;const r=result.finding;
     const simplePIC=genbaInbox()&&!genbaManager();
     const canUpdate=(!simplePIC||!['Resolved','Closed'].includes(r.status));
-    modalBody.innerHTML='<h2 id="modalTitle">'+escapeHtml(r.red_tag_id)+'</h2>'+(r.imported?'<p class="rt-source">'+RedTagTracker.stamp(r)+'<span>Imported from AppSheet'+(r.source?.synced_at?', last synced '+escapeHtml(new Date(r.source.synced_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})):'')+'. Changes made in AppSheet still update this tag.</span></p>':'')+SHEMediaPicker.gallery(r.media||[{kind:'photo',url:'/api/red-tags/'+r.id+'/photo'}],{label:'Before'})+'<dl class="genba-details">'+[['Date',r.finding_date],['Section',r.section],['Machine / Equipment',r.machine],['PIC',r.pic],['Type of stop',r.type_of_stop],['Rank',r.rank],['Status',r.status],['Issue by',r.issued_by],['Printed',r.printed_at?new Date(r.printed_at*1000).toLocaleDateString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric'})+(r.printed_by?' by '+r.printed_by:''):'Not yet']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+escapeHtml(v)+'</dd>').join('')+'</dl><h3>Hazard identified</h3><p class="genba-text">'+escapeHtml(r.hazard)+'</p><h3>Recommendation</h3><p class="genba-text">'+escapeHtml(r.recommendation)+'</p><h3>Action history</h3>'+result.updates.map(u=>'<div class="genba-update"><strong>'+escapeHtml(u.actor)+' · '+escapeHtml(u.status)+'</strong><small>'+escapeHtml(new Date(u.created_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}))+'</small><p class="genba-text">'+escapeHtml(u.note)+'</p>'+SHEMediaPicker.gallery(u.media||(u.has_after_photo?[{kind:'photo',url:'/api/red-tags/'+r.id+'/updates/'+u.id+'/photo'}]:[]),{label:'After'})+'</div>').join('')+(!result.updates.length?'<p>No action updates yet.</p>':'')+(canUpdate?'<form id="genbaUpdate" class="stacked-form"><label>Status<select name="status">'+(genbaManager()?['Open','In progress','Action taken · awaiting review','Resolved','Closed']:['Open','In progress','Closed']).map(s=>'<option '+(s===r.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label><label>Action note<textarea name="note" maxlength="2000" rows="3" required></textarea></label><div class="genba-media-field" data-media-after></div><p class="form-error" data-genba-error hidden></p><button type="submit" class="primary-button">Save action</button></form>':'')+'<div class="modal-actions genba-detail-actions"><button id="genbaDetailClose" class="secondary-button">Close</button></div>';
+    modalBody.innerHTML='<h2 id="modalTitle">'+escapeHtml(r.red_tag_id)+'</h2>'+(r.imported?'<p class="rt-source">'+RedTagTracker.stamp(r)+'<span>Imported from AppSheet'+(r.source?.synced_at?', last synced '+escapeHtml(new Date(r.source.synced_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})):'')+'. Changes made in AppSheet still update this tag.</span></p>':'')+(genbaReturned(r)?'<div class="genba-returned"><strong>Returned by SHE</strong><p class="genba-text">'+escapeHtml(r.return_note)+'</p></div>':'')+SHEMediaPicker.gallery(r.media||[{kind:'photo',url:'/api/red-tags/'+r.id+'/photo'}],{label:'Before'})+'<dl class="genba-details">'+[['Date',r.finding_date],['Section',r.section],['Machine / Equipment',r.machine],['PIC',r.pic],['Type of stop',r.type_of_stop],['Rank',r.rank],['Status',r.status],['Issue by',r.issued_by],['Printed',r.printed_at?new Date(r.printed_at*1000).toLocaleDateString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',year:'numeric'})+(r.printed_by?' by '+r.printed_by:''):'Not yet']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+escapeHtml(v)+'</dd>').join('')+'</dl><h3>Hazard identified</h3><p class="genba-text">'+escapeHtml(r.hazard)+'</p><h3>Recommendation</h3><p class="genba-text">'+escapeHtml(r.recommendation)+'</p><h3>Action history</h3>'+result.updates.map(u=>'<div class="genba-update"><strong>'+escapeHtml(u.actor)+' · '+escapeHtml(u.status)+'</strong><small>'+escapeHtml(new Date(u.created_at*1000).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur'}))+'</small><p class="genba-text">'+escapeHtml(u.note)+'</p>'+SHEMediaPicker.gallery(u.media||(u.has_after_photo?[{kind:'photo',url:'/api/red-tags/'+r.id+'/updates/'+u.id+'/photo'}]:[]),{label:'After'})+'</div>').join('')+(!result.updates.length?'<p>No action updates yet.</p>':'')+(canUpdate?'<form id="genbaUpdate" class="stacked-form"><label>Status<select name="status">'+(genbaManager()?['Open','In progress','Action taken · awaiting review','Resolved','Closed']:['Open','In progress','Closed']).map(s=>'<option '+(s===r.status?'selected':'')+'>'+s+'</option>').join('')+'</select></label><label>Action note<textarea name="note" maxlength="2000" rows="3" required></textarea></label><div class="genba-media-field" data-media-after></div><p class="form-error" data-genba-error hidden></p><button type="submit" class="primary-button">Save action</button></form>':'')+'<div class="modal-actions genba-detail-actions"><button id="genbaDetailClose" class="secondary-button">Close</button></div>';
     mountFindingWorkOrder(modalBody,'red-tag',r.id,modalBody.querySelector('.genba-details'));
     if(simplePIC){
       const details=modalBody.querySelector('.genba-details');const disclosure=document.createElement('details');disclosure.className='genba-more-details';disclosure.innerHTML='<summary>Finding details</summary>';details.replaceWith(disclosure);disclosure.append(details);
@@ -293,6 +317,10 @@ async function genbaDetail(id) {
     if(genbaManager()){
       document.getElementById('genbaDetailClose').insertAdjacentHTML('beforebegin','<button type="button" id="genbaDelete" class="genba-delete-button">Delete red tag</button><button type="button" id="genbaEdit" class="secondary-button">Edit details</button>');
       document.getElementById('genbaEdit').onclick=()=>genbaEditDetails(r);
+      if(r.status!=='Open'){
+        document.getElementById('genbaEdit').insertAdjacentHTML('beforebegin','<button type="button" id="genbaReturn" class="secondary-button">Return</button>');
+        document.getElementById('genbaReturn').onclick=()=>genbaReturn(r);
+      }
       document.getElementById('genbaDelete').onclick=async event=>{
         if(!window.confirm('Delete '+r.red_tag_id+' from '+r.section+'?\n\nThis permanently removes the finding, its photos and action history.'))return;
         const button=event.currentTarget,buttons=[...modalBackdrop.querySelectorAll('button')].map(node=>[node,node.disabled]);

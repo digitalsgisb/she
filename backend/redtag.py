@@ -74,7 +74,7 @@ def init(db):
     db.execute('''CREATE TABLE IF NOT EXISTS redtag_pic_accounts (
         section TEXT NOT NULL, pic TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id),
         PRIMARY KEY(section,pic))''')
-    for table, column, definition in [('redtag_findings', 'assigned_user_id', 'INTEGER REFERENCES users(id)'),
+    for table, column, definition in [('redtag_findings', 'assigned_user_id', 'INTEGER REFERENCES users(id)'), ('redtag_findings', 'return_note', 'TEXT'),
                                       ('redtag_updates', 'after_photo', 'BLOB'), ('redtag_updates', 'after_mime', 'TEXT'),
                                       ('redtag_settings', 'stops_json', 'TEXT'), ('redtag_settings', 'ranks_json', 'TEXT')]:
         if column not in {row['name'] for row in db.execute('PRAGMA table_info(' + table + ')')}:
@@ -507,6 +507,13 @@ def change(h, db, path, method, data, user):
             db.commit()
             h.send_json(200, dict(ok=True))
             return
+        returned = re.fullmatch(r'/api/red-tags/(\d+)/return', path)
+        if method == 'POST' and returned:
+            if user['role'] not in ('admin', 'executive'):
+                h.error_json(403, 'Only Executives and Administrators can return red tags.')
+                return
+            return_tag(h, db, int(returned[1]), data, user)
+            return
         details = re.fullmatch(r'/api/red-tags/(\d+)/details', path)
         if method == 'PATCH' and details:
             if user['role'] not in ('admin', 'executive'):
@@ -542,7 +549,7 @@ def change(h, db, path, method, data, user):
             raw, mime = photos[0] if photos else (None, None)
             if status == 'Action taken · awaiting review' and not raw:
                 raise ValueError('Upload an after picture when submitting an action for review.')
-            db.execute('UPDATE redtag_findings SET status=?,revision=revision+1 WHERE id=?', (status, row['id']))
+            db.execute('UPDATE redtag_findings SET status=?,return_note=NULL,revision=revision+1 WHERE id=?', (status, row['id']))
             cursor = db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at,after_photo,after_mime) VALUES(?,?,?,?,?,?,?)',
                        (row['id'], user['display_name'], status, note.strip(), int(time.time()), raw, mime))
             save_media(db, row['id'], cursor.lastrowid, 'after', photos[1:], video)
@@ -552,6 +559,32 @@ def change(h, db, path, method, data, user):
         h.error_json(404, 'Not found.')
     except (ValueError, TypeError, binascii.Error) as error:
         h.error_json(400, str(error))
+
+def return_tag(h, db, finding_id, data, user):
+    """SHE sends an update back: the tag is Open again, with the reason shown to the PIC until their next update.
+    The rejected update and its photos stay in the history."""
+    reason = data.get('reason')
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 1000:
+        raise ValueError('Say what needs to be corrected (up to 1,000 characters).')
+    db.execute('BEGIN IMMEDIATE')
+    row = db.execute('SELECT * FROM redtag_findings WHERE id=?', (finding_id,)).fetchone()
+    if not row:
+        h.error_json(404, 'Finding not found.')
+        return
+    if type(data.get('revision')) is not int or data['revision'] != row['revision']:
+        h.error_json(409, 'This red tag changed. Reopen it before returning it.')
+        return
+    if row['status'] == 'Open':
+        raise ValueError('This red tag is already open.')
+    # A closed tag may have missed later changes to who the PIC name belongs to.
+    linked = db.execute('SELECT user_id FROM redtag_pic_accounts WHERE section=? AND pic=?', (row['section'], row['pic'])).fetchone()
+    db.execute("UPDATE redtag_findings SET status='Open',return_note=?,assigned_user_id=?,revision=revision+1 WHERE id=?",
+               (reason.strip(), linked['user_id'] if linked else row['assigned_user_id'], finding_id))
+    db.execute("INSERT INTO redtag_updates(finding_id,actor,status,note,created_at) VALUES(?,?,'Open',?,?)",
+               (finding_id, user['display_name'], 'Returned: ' + reason.strip(), int(time.time())))
+    db.commit()
+    h.send_json(200, dict(ok=True))
+
 
 EDITABLE = [('finding_date', 'date', 10), ('section', 'section', 100), ('pic', 'PIC', 80), ('machine', 'machine / equipment', 200),
             ('type_of_stop', 'type of stop', 100), ('rank', 'rank', 100), ('hazard', 'hazard', 4000), ('recommendation', 'recommendation', 4000)]

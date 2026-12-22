@@ -64,7 +64,7 @@ def get(h, db, path):
     elif match[3]:
         h.error_json(404, 'Not found.')
     else:
-        fields = ('id', 'red_tag_id', 'finding_date', 'section', 'machine', 'pic', 'hazard', 'recommendation', 'type_of_stop', 'rank', 'status', 'revision')
+        fields = ('id', 'red_tag_id', 'finding_date', 'section', 'machine', 'pic', 'hazard', 'recommendation', 'type_of_stop', 'rank', 'status', 'revision', 'return_note')
         base = '/api/public/red-tags/' + match[1] + '/' + match[2]
         before, updates = redtag.updates_with_media(db, row['id'], base, 'id,actor,status,note,created_at')
         h.send_json(200, dict(finding=dict({k: row[k] for k in fields}, media=before), updates=updates))
@@ -107,7 +107,7 @@ def post(h, db, path, data):
         if type(data.get('revision')) is not int or data['revision'] != row['revision']:
             h.error_json(409, 'Someone else updated this red tag. Reload the page and send again.')
             return
-        db.execute('UPDATE redtag_findings SET status=?,revision=revision+1 WHERE id=?', (status, row['id']))
+        db.execute('UPDATE redtag_findings SET status=?,return_note=NULL,revision=revision+1 WHERE id=?', (status, row['id']))
         cursor = db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at,after_photo,after_mime) VALUES(?,?,?,?,?,?,?)',
                    (row['id'], name.strip() + ' (via QR)', status, note.strip(), int(time.time()), raw, mime))
         redtag.save_media(db, row['id'], cursor.lastrowid, 'after', photos[1:], video)

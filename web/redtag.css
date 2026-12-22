@@ -168,8 +168,69 @@
 .genba-section-group:last-child{padding-bottom:18px}
 .genba-section-group h3{margin:0 0 10px;font:750 14px Manrope,sans-serif;color:oklch(0.4 0.06 168)}
 .genba-section-group h3 small{margin-left:6px;font-weight:500;color:oklch(0.56 0.035 165)}
-.she-record-table .she-record-badge[class*=rt-tone-]{padding:4px 10px;border-radius:99px;font-weight:800}
+.she-record-table .she-record-badge[class*=rt-tone-]{overflow-wrap:normal;padding:4px 10px;border-radius:99px;font-weight:800}
 .she-record-table .she-record-badge.rt-tone-open{background:#e11d1d;color:#fff}
 .she-record-table .she-record-badge.rt-tone-progress{background:#facc15;color:#422006}
 .she-record-table .she-record-badge.rt-tone-review{background:#dbeafe;color:#1e3a8a}
 .she-record-table .she-record-badge.rt-tone-closed{background:#16a34a;color:#fff}
+
+/* Red tag list filters: status chips, then month and section pickers that stay pinned while the list scrolls. */
+.genba-chips{display:flex;gap:8px;margin:0 0 10px;overflow-x:auto;scrollbar-width:none}
+.genba-chips::-webkit-scrollbar{display:none}
+.genba-chips[hidden],.genba-filters[hidden],.genba-clear[hidden]{display:none}
+.genba-chips button{flex:none;min-height:40px;padding:8px 14px;border:1px solid var(--ds-border);border-radius:99px;background:var(--ds-surface);color:var(--ds-text);font:600 13px 'DM Sans',Arial,sans-serif;cursor:pointer}
+.genba-chips button b{margin-left:3px;color:var(--ds-text-muted)}
+.genba-chips button[aria-pressed=true]{border-color:var(--ds-brand-700);background:var(--ds-brand-700);color:#fff}
+.genba-chips button[aria-pressed=true] b{color:inherit}
+.genba-chips button:focus-visible{outline-offset:-3px}
+.genba-filters{display:flex;gap:8px;margin:0 0 16px}
+.genba-filters select{appearance:none;display:block;min-width:0;min-height:44px;padding:8px 25px 8px 10px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%235b7a6c' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 10px center;color:var(--ds-text);font-family:inherit;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.genba-filters select.is-set{border-color:var(--ds-brand-600);background-color:var(--ds-brand-100)}
+.genba-clear{flex:none;min-height:44px;padding:8px 2px;border:0;background:transparent;color:var(--ds-brand-700);font:700 14px 'DM Sans',Arial,sans-serif;text-decoration:underline;cursor:pointer}
+.genba-section-month{display:none}
+/* Months animate only when someone opens one, not each time a filter or live refresh redraws the list. */
+#content .genba-month[open]:not(.is-toggled)>:not(summary){animation:none}
+@media(max-width:760px){
+ .genba-compact-heading:has(~[data-genba-records]){align-items:center;margin-bottom:14px}
+ .genba-compact-heading:has(~[data-genba-records]) h1{font-size:26px}
+ .genba-compact-heading:has(~[data-genba-records]) p{display:none}
+ .genba-compact-heading:has(~[data-genba-records]) .genba-heading-actions{display:flex;flex-direction:row;align-items:center;gap:12px}
+ .genba-filters{position:sticky;top:calc(64px + var(--sa-top));z-index:4;margin:0;padding:8px 0;background:var(--ds-bg);box-shadow:0 0 0 100vmax var(--ds-bg);clip-path:inset(0 -100vmax)}
+ .genba-filters select{flex:1 1 0;height:44px}
+ .genba-filters select[data-genba-filter=month]{flex:0 0 auto;width:126px}
+ .genba-month{margin:0 0 10px;border:0;border-radius:0;background:transparent;overflow:visible}
+ .genba-month>summary{align-items:center;gap:0 10px;min-height:48px;padding:10px 14px;border-radius:12px}
+ .genba-month>summary h2{font-size:17px;white-space:nowrap}
+ .genba-section-group,.genba-section-group:last-child{padding:0 0 10px}
+ .genba-section-group h3{position:sticky;top:calc(118px + var(--sa-top));z-index:3;display:flex;align-items:baseline;gap:8px;margin:0;padding:14px 2px 8px;background:var(--ds-bg);font-size:15px}
+ .genba-section-group h3 small{margin:0;white-space:nowrap}
+ .genba-section-month{display:block;margin-left:auto;white-space:nowrap;font-size:12px;font-weight:500;color:oklch(0.5 0.035 165)}
+
+ /* Each table row becomes one tappable entry: photo, hazard, place and PIC, tag number, status. */
+ [data-genba-records] .she-record-table-wrap{max-height:none;overflow:hidden}
+ [data-genba-records] .she-record-table{display:block;min-width:0}
+ [data-genba-records] .she-record-table thead,[data-genba-records] .she-record-table td:first-child{display:none}
+ [data-genba-records] .she-record-table tbody{display:block}
+ [data-genba-records] .she-record-table tbody tr{position:relative;display:grid;grid-template-columns:84px minmax(0,1fr);grid-template-rows:repeat(4,auto) 1fr;column-gap:12px;padding:12px;background:var(--ds-surface)}
+ [data-genba-records] .she-record-table tbody tr+tr{border-top:1px solid var(--ds-border)}
+ [data-genba-records] .she-record-table tbody tr:active{background:var(--ds-brand-100)}
+ [data-genba-records] .she-record-table tbody tr>*{grid-column:2;min-width:0;padding:0;border:0}
+ [data-genba-records] .she-record-table tbody td:nth-child(4){grid-row:1}
+ [data-genba-records] .she-record-table tbody td:nth-child(3){grid-row:2;margin-top:3px}
+ [data-genba-records] .she-record-table tbody th{grid-row:3;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+ [data-genba-records] .she-record-table tbody td:nth-child(5){grid-row:4;margin-top:7px}
+ [data-genba-records] .she-record-table tbody td[data-evidence-before]{grid-column:1;grid-row:1/-1}
+ [data-genba-records] .she-record-table tbody td:nth-child(7){grid-column:1;grid-row:1/-1;place-self:start end;margin-top:50px}
+ [data-genba-records] .she-record-table tbody td:nth-child(7):not(:has(img)){display:none}
+ [data-genba-records] .she-record-excerpt{-webkit-line-clamp:2;max-width:none;font-size:15px;font-weight:700;line-height:1.35;color:var(--ds-text)}
+ [data-genba-records] .she-record-table .rt-stamp{margin:0}
+ [data-genba-records] .she-record-table th small{margin:0;font-size:12px}
+ [data-genba-records] .she-evidence{margin:0}
+ [data-genba-records] .she-evidence img{display:block;width:84px;height:84px;border-radius:10px}
+ [data-genba-records] td:nth-child(7) .she-evidence img{width:38px;height:38px;border:2px solid #fff;border-radius:8px}
+ /* The record button covers the whole row, so a tap anywhere opens the red tag. */
+ [data-genba-records] .she-record-link{position:static;order:9;width:0;height:0;overflow:visible;font-size:0;color:transparent}
+ [data-genba-records] .she-record-link::after{content:'';position:absolute;inset:0;z-index:2}
+ [data-genba-records] .she-record-link:focus-visible{outline:0}
+ [data-genba-records] .she-record-link:focus-visible::after{outline:3px solid var(--ds-brand-500);outline-offset:-3px}
+}

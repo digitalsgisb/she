@@ -53,6 +53,7 @@
         <dl class="tag-facts"><div><dt>Area</dt><dd>${esc(f.section)}${f.machine && f.machine !== 'Not recorded' ? `, ${esc(f.machine)}` : ''}</dd></div><div><dt>PIC</dt><dd>${esc(f.pic)}</dd></div><div><dt>Found</dt><dd>${esc(date(f.finding_date))}</dd></div><div><dt>Rank</dt><dd>${esc(f.rank)}${f.type_of_stop && f.type_of_stop !== 'Not recorded' ? `, ${esc(f.type_of_stop)}` : ''}</dd></div></dl>
         <div class="tag-todo"><h2>What should be done</h2><p>${esc(f.recommendation)}</p></div>
       </section></article>
+      ${f.status === 'Open' && f.return_note ? `<section class="tag-returned"><strong>Returned by SHE</strong><p>${esc(f.return_note)}</p></section>` : ''}
       ${form(f)}
       <section class="tag-section"><h2>Action history</h2>${history(data.updates)}</section>`;
     root.removeAttribute('aria-busy');

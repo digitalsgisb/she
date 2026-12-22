@@ -250,3 +250,5 @@
 .pic-picker label:has(:disabled){color:var(--ds-text-muted);cursor:not-allowed}
 @media(max-width:760px){.mobile-tabbar.pic-navigation{grid-template-columns:repeat(3,minmax(0,1fr));width:min(380px,calc(100% - 20px))}}
 .genba-completed-toggle{margin-bottom:12px}
+.genba-returned{margin:0 0 16px;padding:12px 16px;border-radius:12px;background:#fdecec;color:#7f1d1d}
+.genba-returned p{margin:4px 0 0}

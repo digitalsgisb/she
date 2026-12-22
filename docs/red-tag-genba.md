@@ -35,6 +35,10 @@ Findings, History and Assigned to me are grouped by month, then section. Filter 
 
 Tags imported from AppSheet carry a dashed **AppSheet** stamp on their card, in the Findings and History tables, and at the top of their detail panel (with the last sync time).
 
+## Returning a red tag
+
+If an update is not right, an Executive or Admin opens the tag and chooses **Return**, then says what needs to be corrected. The tag becomes **Open** again, shows as **Returned** in the lists, and shows the reason to the PIC in the app and on the QR page until their next update. The earlier update and photos stay in the history. Any tag that is not Open can be returned, including closed ones. No phone notification is sent.
+
 ## PIC update from the QR (no sign-in)
 
 The QR on each printed tag opens that tag's own page at `/tag/<id>/<code>`, with no sign-in. The PIC sees the hazard, before photo and history, writes what was done, adds an after photo (camera or gallery) and their name, then chooses **Close red tag** or **Save as in progress**. Sending the after photo closes the tag straight away; no SHE verification step. The update appears in the tag's history as `<name> (via QR)`. In the app, an assigned PIC closes a tag the same way: **Close red tag** with an after photo. Executives and Admins can still close or resolve any tag, with or without a photo, and can reopen one by setting it back to Open.

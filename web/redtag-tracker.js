@@ -58,7 +58,7 @@ const RedTagTracker = (() => {
         ${known(r.recommendation) ? `<p class="rt-card-fix">${esc(r.recommendation)}</p>` : ''}
         <p class="rt-card-chips">${known(r.rank) ? `<span class="rt-chip">Rank ${esc(r.rank)}</span>` : ''}${known(r.type_of_stop) ? `<span class="rt-chip">${esc(r.type_of_stop)}</span>` : ''}${stamp(r)}</p>
       </div>
-      <footer class="rt-card-foot"><span class="rt-card-status">${esc(short(r.status))}</span><button type="button" class="${update ? 'primary-button' : 'secondary-button'}" data-genba-id="${esc(r.id)}">${update ? 'Update' : 'View'}</button></footer>
+      <footer class="rt-card-foot"><span class="rt-card-status">${esc(r.status === 'Open' && r.return_note ? 'Returned' : short(r.status))}</span><button type="button" class="${update ? 'primary-button' : 'secondary-button'}" data-genba-id="${esc(r.id)}">${update ? 'Update' : 'View'}</button></footer>
     </article>`;
   }
 

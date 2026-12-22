@@ -58,6 +58,7 @@ A Red Tag PIC account only follows up red tags. It opens on **My red tags**; the
 - **Setup:** in User Management, choose the role and tick the person's PIC names. The sections of those names become their list. A name belongs to one account; to move it, change it in Red tag lists first.
 - **List:** **Assigned to you** (tags in their own PIC names) comes first, then **Others in your section**. It holds open and in-progress tags only.
 - **History:** the closed tags of their sections (newest 500), read-only, grouped by month and section with their own first in each section.
+- **AppSheet tags** are matched by section, even when the PIC name is wrong or missing. Old section spellings count as the listed section, and a tag naming several PICs (Abu/Nagen) is on top for each of them. A tag with no section is not shown to any PIC; an Executive can set it with Edit details.
 - **Follow-up:** they can save progress, or close a tag with a note and an after photo, on any open tag in their sections. They cannot reopen, create, edit, delete, print or export.
 - The server enforces this: tags from other sections return 404 and every other module returns 403. Flood emergency pop-ups still reach them.
 
@@ -98,7 +99,7 @@ The old AppSheet app's records (Google Sheet tab **Main**) are imported into SHE
 What the import does:
 
 - **Matching:** each row is matched on its Record Key, or on its Red Tag ID for old rows without a Record Key. Re-running the import never duplicates a finding.
-- **Changed rows:** if a row changes in AppSheet, the SHE finding is updated (AppSheet wins) and the change is added to its history. A finding deleted in SHE is not imported again.
+- **Changed rows:** if a row changes in AppSheet, the SHE finding is updated (AppSheet wins) and the change is added to its history. Its status changes only when the status itself changed in AppSheet, so an update or closing made in SHE is not undone by another edit to the row. A finding deleted in SHE is not imported again.
 - **Sections and PICs:** section variants are merged into SHE's sections: Floor Carpet 1&2 / 3&4 → Floor Carpet, Roll Making 1/2 → Roll Making, Raw mat Store → Raw Material Store. `Yusop` becomes Yusof. A combined PIC such as `Abu/Nagen` is kept as typed and assigned to the first name's linked account.
 - **Blank fields** become `Not recorded`. Rows with no Date Open are empty AppSheet shells and are skipped.
 - **Classifications:** Type of Stop becomes `STOP 1`–`STOP 6` or `5S`. Rank becomes `A`/`B`/`C` or `5S`.

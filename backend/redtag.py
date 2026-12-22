@@ -102,7 +102,26 @@ def pic_only(user):
 
 
 def same(value):
-    return value.strip().casefold()
+    return re.sub(r'\s+', ' ', value.strip()).casefold()
+
+
+def section_keys(db):
+    """Old section spellings (from AppSheet and the SSFM board) -> the listed section they belong to.
+    A name that is itself in Red tag lists always stands for its own section."""
+    import appsheet_redtag
+    names = json.loads(db.execute('SELECT sections_json FROM redtag_settings WHERE id=1').fetchone()[0])
+    current = {same(s['name']) for s in names}
+    found = {old: same(new) for old, new in appsheet_redtag.SECTION_ALIASES.items() if same(new) in current}
+    for _, group in SSFM_COLUMNS:
+        here = [same(name) for name in group if same(name) in current]
+        if len(here) == 1:
+            found.update((same(name), here[0]) for name in group)
+    return {old: new for old, new in found.items() if old not in current}
+
+
+def in_name(row, section, pairs):
+    """Is one of these (section, PIC) pairs on the tag? Tags can name several PICs, as in Abu/Nagen."""
+    return any((section, same(name)) in pairs for name in [row['pic'], *row['pic'].split('/')])
 
 
 def pic_scope(db, user):
@@ -114,9 +133,11 @@ def pic_scope(db, user):
 def pic_rows(db, user, history=False):
     """A PIC account's open tags, or its closed ones for History: the PIC's own name first, then the rest of their sections; newest first."""
     pairs, sections = pic_scope(db, user)
+    aliases = section_keys(db)
+    section = lambda r: aliases.get(same(r['section']), same(r['section']))
     keys = [r for r in db.execute('SELECT id,section,pic,status,finding_date,assigned_user_id FROM redtag_findings')
-            if (r['status'] in ('Resolved', 'Closed')) == history and (r['assigned_user_id'] == user['id'] or same(r['section']) in sections)]
-    mine = {r['id'] for r in keys if r['assigned_user_id'] == user['id'] or (same(r['section']), same(r['pic'])) in pairs}
+            if (r['status'] in ('Resolved', 'Closed')) == history and (r['assigned_user_id'] == user['id'] or section(r) in sections)]
+    mine = {r['id'] for r in keys if r['assigned_user_id'] == user['id'] or in_name(r, section(r), pairs)}
     keys.sort(key=lambda r: (r['finding_date'], r['id']), reverse=True)
     if history:
         keys = keys[:500]  # the newest closed tags, whoever's they are
@@ -270,8 +291,10 @@ def send_bytes(h, content, mime, filename=None, frameable=False, ranges=False):
     h.wfile.write(content)
 
 def can_view(db, row, user):
-    if pic_only(user) and same(row['section']) in pic_scope(db, user)[1]:
-        return True
+    if pic_only(user):
+        section = same(row['section'])
+        if section_keys(db).get(section, section) in pic_scope(db, user)[1]:
+            return True
     return 'red-tag' in access.features(user) or row['assigned_user_id'] == user['id']
 
 def get(h, db, path, user):

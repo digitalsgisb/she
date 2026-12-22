@@ -54,6 +54,9 @@ def init(db):
         source_key TEXT PRIMARY KEY, record_key TEXT NOT NULL, red_tag_id TEXT NOT NULL,
         finding_id INTEGER NOT NULL, row_hash TEXT NOT NULL, after_file TEXT NOT NULL DEFAULT '',
         synced_at INTEGER NOT NULL)''')
+    if 'source_status' not in {r['name'] for r in db.execute('PRAGMA table_info(redtag_appsheet_links)')}:
+        # The row's own status at the last sync, so an unrelated AppSheet edit does not undo an update made in SHE.
+        db.execute('ALTER TABLE redtag_appsheet_links ADD COLUMN source_status TEXT')
     db.execute('CREATE INDEX IF NOT EXISTS redtag_appsheet_tag ON redtag_appsheet_links(red_tag_id)')
 
 
@@ -283,6 +286,8 @@ def import_rows(db, rows, photos_dir=None, dry_run=False):
                 continue
             if link['row_hash'] == digest and link['source_key'] == mapped['source_key']:
                 report['unchanged'] += 1
+                if link['source_status'] is None and not dry_run:
+                    db.execute('UPDATE redtag_appsheet_links SET source_status=? WHERE source_key=?', (mapped['status'], link['source_key']))
                 continue
             report['updated'] += 1
             if dry_run:
@@ -312,14 +317,22 @@ def import_rows(db, rows, photos_dir=None, dry_run=False):
                    (finding_id, ISSUER, 'Open', 'Imported from AppSheet (Record Key ' + (mapped['record_key'] or 'none') + ').',
                     epoch(mapped['finding_date'])))
         add_closing_history(db, finding_id, mapped, after)
-        db.execute('INSERT INTO redtag_appsheet_links(source_key,record_key,red_tag_id,finding_id,row_hash,after_file,synced_at) VALUES(?,?,?,?,?,?,?)',
+        db.execute('INSERT INTO redtag_appsheet_links(source_key,record_key,red_tag_id,finding_id,row_hash,after_file,synced_at,source_status) VALUES(?,?,?,?,?,?,?,?)',
                    (mapped['source_key'], mapped['record_key'], mapped['red_tag_id'], finding_id, digest,
-                    mapped['after_file'] if after else '', now))
+                    mapped['after_file'] if after else '', now, mapped['status']))
     return report
 
 
 def update_finding(db, current, link, mapped, before, after, digest, now):
-    """AppSheet change wins: copy the row's fields onto the SHE finding and record it in history."""
+    """AppSheet change wins: copy the row's fields onto the SHE finding and record it in history.
+    The status is copied only when it changed in AppSheet; otherwise the one set in SHE stays."""
+    source_status = mapped['status']
+    if link['source_status'] is None:  # linked before statuses were remembered: only a closed row can change it
+        same_status = source_status not in ('Resolved', 'Closed')
+    else:
+        same_status = source_status == link['source_status']
+    if same_status:
+        mapped = dict(mapped, status=current['status'])
     fields = dict(red_tag_id=mapped['red_tag_id'], finding_date=mapped['finding_date'], section=mapped['section'],
                   pic=mapped['pic'], machine=mapped['machine'], hazard=mapped['hazard'],
                   type_of_stop=mapped['type_of_stop'], rank=mapped['rank'], recommendation=mapped['recommendation'],
@@ -348,9 +361,9 @@ def update_finding(db, current, link, mapped, before, after, digest, now):
         note = 'Updated from AppSheet' + (': ' + ', '.join(labels) if labels else '') + '.'
         db.execute('INSERT INTO redtag_updates(finding_id,actor,status,note,created_at) VALUES(?,?,?,?,?)',
                    (current['id'], ISSUER, mapped['status'], note, now))
-    db.execute('UPDATE redtag_appsheet_links SET source_key=?,record_key=?,red_tag_id=?,row_hash=?,after_file=?,synced_at=? WHERE source_key=?',
+    db.execute('UPDATE redtag_appsheet_links SET source_key=?,record_key=?,red_tag_id=?,row_hash=?,after_file=?,synced_at=?,source_status=? WHERE source_key=?',
                (mapped['source_key'], mapped['record_key'], fields['red_tag_id'], digest,
-                mapped['after_file'] if new_after else link['after_file'], now, link['source_key']))
+                mapped['after_file'] if new_after else link['after_file'], now, source_status, link['source_key']))
 
 
 def sync(database, source=None, photos_dir=None, dry_run=False):

@@ -182,6 +182,52 @@ class ImportTests(unittest.TestCase):
         with server.database() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM redtag_findings WHERE red_tag_id='RT2607-009'").fetchone()[0], 1)
 
+    def test_pic_account_follows_up_appsheet_tags_by_section(self):
+        self.setup_accounts()
+        status, result, _ = self.request('/api/users', 'POST', dict(username='nagen', display_name='Nagen', password='PasswordForTest123!',
+            role='redtag_pic', pic_links=[dict(section='Floor Carpet', pic='Nagen'), dict(section='Mould/Jig Storage', pic='Radzi')]), self.admin, self.csrf)
+        self.assertEqual(status, 201, result)
+        pic, csrf = self.login('nagen', 'PasswordForTest123!')
+        def tag(n, section, name):
+            return row(**{'Record Key': 'dd%06d' % n, 'Red Tag ID': 'RT2607-1%02d' % n, 'Section': section, 'PIC': name})
+        rows = [tag(1, 'Floor Carpet 1&2', 'Wrong Person'), tag(2, 'floor  carpet', ''), tag(3, 'Mold/CF Storage', 'Fareez'),
+                tag(4, 'Floor Carpet', 'Abu/nagen'), tag(5, 'FG Store', 'Nagen'), tag(6, '', 'Nagen')]
+        self.sync(rows)
+        with server.database() as db:  # stored before the spelling was merged
+            db.execute("UPDATE redtag_findings SET section='Floor Carpet 1&2' WHERE red_tag_id='RT2607-101'")
+            db.commit()
+        found = self.request('/api/red-tags', cookie=pic)[1]['findings']
+        self.assertEqual([(f['red_tag_id'], f['mine']) for f in found],
+                         [('RT2607-104', True), ('RT2607-103', False), ('RT2607-102', False), ('RT2607-101', False)])
+        for item in found:
+            path = '/api/red-tags/%d' % item['id']
+            self.assertEqual(self.request(path, cookie=pic)[0], 200)
+            self.assertEqual(self.request(path, 'PATCH', dict(status='Closed', note='Fixed', revision=item['revision'], after_photo=fixtures.PHOTO), pic, csrf)[0], 200)
+        self.assertEqual(self.request('/api/red-tags', cookie=pic)[1]['findings'], [])
+
+    def test_appsheet_edit_does_not_undo_a_she_update(self):
+        self.setup_accounts()
+        for remembered in (True, False):
+            key = {'Record Key': 'ee%06d' % remembered, 'Red Tag ID': 'RT2607-20%d' % remembered}
+            self.sync([row(**key)])
+            with server.database() as db:
+                if not remembered:
+                    db.execute('UPDATE redtag_appsheet_links SET source_status=NULL')
+                db.execute("UPDATE redtag_findings SET status='Closed' WHERE red_tag_id=?", (key['Red Tag ID'],))
+                db.commit()
+            state = lambda: tuple(self.first(key['Red Tag ID'])[k] for k in ('status', 'machine'))
+            self.assertEqual(self.sync([row(**key, **{'Machine / Equipment': 'Rack 9'})])['updated'], 1)
+            self.assertEqual(state(), ('Closed', 'Rack 9'))
+            # A status changed in AppSheet itself still comes through.
+            self.sync([row(Status='In progress', **key)])
+            self.assertEqual(state()[0], 'In progress')
+            self.sync([row(Status='Close', **key)])
+            self.assertEqual(state()[0], 'Closed')
+
+    def first(self, tag):
+        with server.database() as db:
+            return dict(db.execute('SELECT * FROM redtag_findings WHERE red_tag_id=?', (tag,)).fetchone())
+
     def test_anyone_can_update_any_red_tag(self):
         self.setup_accounts()
         self.sync([row()])

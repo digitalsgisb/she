@@ -163,12 +163,12 @@
 .genba-month>summary::before{content:'▸';color:oklch(0.45 0.07 165);transition:transform .15s}
 .genba-month[open]>summary::before{transform:rotate(90deg)}
 .genba-month>summary h2{flex:1;margin:0;font:800 18px Manrope,sans-serif;color:oklch(0.36 0.06 165)}
-.genba-month>summary span{font-size:12px;color:oklch(0.5 0.04 165)}
+.genba-month>summary span{font-size:14px;font-weight:700;color:oklch(0.5 0.04 165)}
 .genba-section-group{padding:14px 18px 4px}
 .genba-section-group:last-child{padding-bottom:18px}
 .genba-section-group h3{margin:0 0 10px;font:750 14px Manrope,sans-serif;color:oklch(0.4 0.06 168)}
 .genba-section-group h3 small{margin-left:6px;font-weight:500;color:oklch(0.56 0.035 165)}
-.she-record-table .she-record-badge[class*=rt-tone-]{overflow-wrap:normal;padding:4px 10px;border-radius:99px;font-weight:800}
+.she-record-table .she-record-badge[class*=rt-tone-]{white-space:nowrap;padding:4px 10px;border-radius:99px;font-weight:800}
 .she-record-table .she-record-badge.rt-tone-open{background:#e11d1d;color:#fff}
 .she-record-table .she-record-badge.rt-tone-progress{background:#facc15;color:#422006}
 .she-record-table .she-record-badge.rt-tone-review{background:#dbeafe;color:#1e3a8a}
@@ -195,6 +195,7 @@
  .genba-compact-heading:has(~[data-genba-records]) h1{font-size:26px}
  .genba-compact-heading:has(~[data-genba-records]) p{display:none}
  .genba-compact-heading:has(~[data-genba-records]) .genba-heading-actions{display:flex;flex-direction:row;align-items:center;gap:12px}
+ .genba-compact-heading:has(~[data-genba-records]) .genba-live-status{font-size:0}
  .genba-filters{position:sticky;top:calc(64px + var(--sa-top));z-index:4;margin:0;padding:8px 0;background:var(--ds-bg);box-shadow:0 0 0 100vmax var(--ds-bg);clip-path:inset(0 -100vmax)}
  .genba-filters select{flex:1 1 0;height:44px}
  .genba-filters select[data-genba-filter=month]{flex:0 0 auto;width:126px}

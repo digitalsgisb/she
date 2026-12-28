@@ -459,6 +459,23 @@ input[type="checkbox"], input[type="radio"] { transition: none; }
 .media-shot.is-first { width: min(100%, 320px); aspect-ratio: 4 / 3; }
 .media-gallery:has(.media-shot:only-child) .media-shot.is-first { width: 100%; }
 
+/* Red tag photo popup. */
+body:has(.photo-popup[open]) { overflow: hidden; }
+.photo-popup { box-sizing: border-box; margin: auto; padding: 0; border: 0; width: fit-content; min-width: min(280px, calc(100vw - 24px)); max-width: min(960px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); overflow: hidden; border-radius: 18px; background: var(--ds-surface); color: var(--ds-accent-ink); }
+.photo-popup[open] { display: flex; flex-direction: column; }
+.photo-popup::backdrop { background: oklch(0.2 0.02 170 / .72); }
+.photo-popup-bar { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 6px 6px 16px; font-size: 14px; font-weight: 700; }
+.photo-popup button { min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: var(--ds-surface-sunk); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.photo-popup button:disabled { opacity: .4; cursor: default; }
+.photo-popup button:focus-visible { outline: 3px solid var(--ds-accent); outline-offset: -3px; }
+.photo-popup-bar button { display: grid; place-items: center; }
+.photo-popup-stage { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.photo-popup-stage img { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100dvh - 180px); cursor: zoom-in; }
+.photo-popup-stage img[hidden] { display: none; }
+.photo-popup.is-zoomed .photo-popup-stage img { width: 250%; max-width: none; max-height: none; cursor: zoom-out; }
+.photo-popup-stage p { margin: 0; padding: 48px 24px; text-align: center; }
+.photo-popup-nav { display: grid; flex: none; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
+
 /* iPhone date fields: Safari draws the value at the top of the box, ignoring flex centring, so a
    fixed 48px height leaves it top-aligned. Here the height comes from padding around one line of
    text instead, which centres the value by construction (13 + 20 + 13 + border = 48px). It must beat

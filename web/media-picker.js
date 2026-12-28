@@ -116,13 +116,72 @@ const SHEMediaPicker = (() => {
     };
   }
 
-  /* A strip of saved evidence: photos open full size, videos play in place. */
+  /* A strip of saved evidence: photos open in a popup, videos play in place. */
   function gallery(items, {label = 'Photos'} = {}) {
     if (!items || !items.length) return '';
     return `<div class="media-gallery" role="list" aria-label="${esc(label)}">${items.map((item, i) => item.kind === 'video'
       ? `<div class="media-shot is-video" role="listitem"><video src="${esc(item.url)}" controls playsinline preload="metadata"></video></div>`
       : `<a class="media-shot${i === 0 ? ' is-first' : ''}" role="listitem" href="${esc(item.url)}" target="_blank" rel="noopener"><img src="${esc(item.url)}" alt="${esc(label)} ${i + 1}" loading="lazy"></a>`).join('')}</div>`;
   }
+
+  /* Saved red tag photos open in a popup over the page. The installed app has no address bar or
+     Back button, so a photo on its own page leaves people stuck. Other modules are untouched. */
+  const PHOTO_LINK = 'a[href^="/api/red-tags/"],a[href^="/api/public/red-tags/"]';
+  const photoLink = node => { const link = node.closest?.(PHOTO_LINK); return link?.querySelector('img') ? link : null; };
+
+  function view(link) {
+    const group = link.closest('.media-gallery'), links = group ? [...group.querySelectorAll(PHOTO_LINK)].filter(photoLink) : [link];
+    let index = links.indexOf(link);
+    const popup = document.createElement('dialog');
+    popup.className = 'photo-popup';
+    popup.setAttribute('aria-label', 'Photo');
+    popup.innerHTML = `<div class="photo-popup-bar"><span aria-live="polite"></span><button type="button" data-photo-close autofocus aria-label="Close photo">${ICONS.remove}</button></div>
+      <div class="photo-popup-stage"><img alt=""><p role="status"></p></div>
+      ${links.length > 1 ? '<div class="photo-popup-nav"><button type="button" data-photo-step="-1">Previous</button><button type="button" data-photo-step="1">Next</button></div>' : ''}`;
+    const image = popup.querySelector('img'), status = popup.querySelector('[role=status]'), stage = popup.querySelector('.photo-popup-stage');
+    const show = () => {
+      popup.classList.remove('is-zoomed');
+      image.hidden = true; status.hidden = false; status.textContent = 'Loading photo…';
+      image.alt = links[index].querySelector('img').alt;
+      image.src = links[index].getAttribute('href');
+      popup.querySelector('.photo-popup-bar span').textContent = links.length > 1 ? `${index + 1} of ${links.length}` : '';
+      popup.querySelectorAll('[data-photo-step]').forEach(b => { b.disabled = !links[index + Number(b.dataset.photoStep)]; });
+    };
+    const step = by => { if (links[index + by]) { index += by; show(); } };
+    const close = () => popup.close();
+    image.onload = () => { image.hidden = false; status.hidden = true; };
+    image.onerror = () => { status.textContent = 'This photo could not be loaded. Close it and try again.'; };
+    popup.addEventListener('click', event => {
+      const move = event.target.closest('[data-photo-step]');
+      if (move) return step(Number(move.dataset.photoStep));
+      if (event.target === image) {
+        /* Tap to zoom in on that spot; tap again to fit. */
+        const box = image.getBoundingClientRect(), x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+        if (popup.classList.toggle('is-zoomed')) {
+          stage.scrollLeft = x * stage.scrollWidth - stage.clientWidth / 2;
+          stage.scrollTop = y * stage.scrollHeight - stage.clientHeight / 2;
+        }
+        return;
+      }
+      if (event.target === popup || event.target.closest('[data-photo-close]')) close();
+    });
+    popup.addEventListener('keydown', event => {
+      event.stopPropagation(); /* Escape closes the photo, not the red tag behind it. */
+      if (event.key === 'ArrowLeft') step(-1);
+      if (event.key === 'ArrowRight') step(1);
+    });
+    window.addEventListener('hashchange', close);
+    popup.addEventListener('close', () => { window.removeEventListener('hashchange', close); popup.remove(); }, {once: true});
+    document.body.append(popup);
+    show();
+    popup.showModal();
+  }
+
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = photoLink(event.target);
+    if (link) { event.preventDefault(); view(link); }
+  });
 
   return {mount, gallery, shrink, MAX_PHOTOS};
 })();
